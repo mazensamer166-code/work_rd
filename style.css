@@ -5,6 +5,7 @@ body {
   overflow-x: hidden;
   font-family: 'Cairo', sans-serif;
   scroll-behavior: smooth;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* Custom thin scrollbars */
@@ -42,6 +43,12 @@ body {
 
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+/* Prevent background scroll chaining inside modals on mobile */
+.modal-scroll-area {
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 /* RTL Mind-Map vertical connector line */
@@ -99,6 +106,22 @@ body {
   animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
+/* Toast entrance */
+@keyframes toastUp {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+.toast-animate {
+  animation: toastUp 0.2s ease-out forwards;
+}
+
 /* Highlighted search matches */
 mark {
   background-color: #fef08a;
@@ -111,4 +134,17 @@ mark {
 .dark mark {
   background-color: rgba(250, 204, 21, 0.32);
   color: #fef9c3;
+}
+
+/* Respect reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  html,
+  body {
+    scroll-behavior: auto;
+  }
+  .node-enter,
+  .modal-animate,
+  .toast-animate {
+    animation: none !important;
+  }
 }
