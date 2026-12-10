@@ -1,0 +1,114 @@
+/* Mobile-first RTL safeguards */
+html,
+body {
+  max-width: 100%;
+  overflow-x: hidden;
+  font-family: 'Cairo', sans-serif;
+  scroll-behavior: smooth;
+}
+
+/* Custom thin scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background-color: rgba(148, 163, 184, 0.45);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(100, 116, 139, 0.7);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background-color: rgba(100, 116, 139, 0.5);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(148, 163, 184, 0.75);
+}
+
+/* Hide scrollbars on horizontal filter bars while preserving scroll */
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+
+/* RTL Mind-Map vertical connector line */
+.tree-line-v {
+  position: relative;
+}
+
+.tree-line-v::before {
+  content: '';
+  position: absolute;
+  right: 0.9rem;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background-color: currentColor;
+  opacity: 0.25;
+  border-radius: 9999px;
+}
+
+@media (min-width: 640px) {
+  .tree-line-v::before {
+    right: 1.25rem;
+  }
+}
+
+/* Smooth slide-down animation for expanded nodes */
+@keyframes slideDown {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.node-enter {
+  animation: slideDown 0.22s ease-out forwards;
+}
+
+/* Modal pop animation */
+@keyframes modalPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-animate {
+  animation: modalPop 0.2s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+/* Highlighted search matches */
+mark {
+  background-color: #fef08a;
+  color: #1e293b;
+  padding: 0 0.2rem;
+  border-radius: 0.25rem;
+  font-weight: 700;
+}
+
+.dark mark {
+  background-color: rgba(250, 204, 21, 0.32);
+  color: #fef9c3;
+}

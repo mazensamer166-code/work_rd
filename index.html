@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0" />
+  <title>جدول الصفوف الدراسية - خريطة ذهنية وجدول تفاعلي</title>
+  <meta name="description" content="تطبيق ويب تفاعلي لعرض وإدارة جدول الصفوف الدراسية والمحاضرات والمراجعات والامتحانات والكتب مع مزامنة سحابية لحظية." />
+
+  <!-- Google Font: Cairo -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;600;700;800;900&display=swap" rel="stylesheet" />
+
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Cairo', 'sans-serif']
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Lucide Icons -->
+  <script src="https://unpkg.com/lucide@latest"></script>
+
+  <!-- Custom Styles -->
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body class="bg-slate-50 text-slate-800 dark:bg-slate-950 dark:text-slate-100 min-h-screen flex flex-col antialiased transition-colors duration-200 selection:bg-indigo-200 dark:selection:bg-indigo-800">
+
+  <!-- Sticky Responsive Header -->
+  <header class="sticky top-0 z-30 bg-white/90 dark:bg-slate-900/90 backdrop-blur-md border-b border-slate-200/80 dark:border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 space-y-3">
+
+      <!-- Top Bar: Brand + Sync Status + Primary Actions -->
+      <div class="flex flex-wrap items-center justify-between gap-2.5">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl bg-gradient-to-br from-indigo-600 to-violet-600 text-white flex items-center justify-center shadow-md shadow-indigo-500/20 shrink-0">
+            <i data-lucide="network" class="w-5 h-5"></i>
+          </div>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-2">
+              <h1 class="text-base sm:text-xl font-extrabold text-slate-900 dark:text-white tracking-tight truncate">
+                جدول الصفوف الدراسية
+              </h1>
+              <!-- Live Firestore Sync Status Badge -->
+              <span id="dbSyncBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-300 border border-slate-200 dark:border-slate-700 transition-all">
+                <span id="dbSyncDot" class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                <span id="dbSyncText">جاري الاتصال...</span>
+              </span>
+            </div>
+            <p class="text-[11px] sm:text-xs text-slate-500 dark:text-slate-400 hidden sm:block">
+              خريطة ذهنية وجدول تفاعلي متزامن لحظياً لمتابعة المحاضرات والمراجعات والامتحانات والكتب
+            </p>
+          </div>
+        </div>
+
+        <!-- Mobile Quick Action Buttons -->
+        <div class="flex sm:hidden items-center gap-1.5 shrink-0">
+          <button id="mobileAddBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold shadow-sm transition active:scale-95">
+            <i data-lucide="plus" class="w-4 h-4"></i>
+            <span>إضافة</span>
+          </button>
+          <button id="mobileThemeBtn" type="button" aria-label="تبديل المظهر" class="p-2 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 transition">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+          </button>
+        </div>
+
+        <!-- Desktop Action Buttons -->
+        <div class="hidden sm:flex items-center gap-2 shrink-0">
+          <button id="desktopAddBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm shadow-indigo-500/20 transition active:scale-95">
+            <i data-lucide="plus-circle" class="w-4 h-4"></i>
+            <span>إضافة بند</span>
+          </button>
+          <button id="desktopThemeBtn" type="button" aria-label="تبديل الوضع الليلي والنهاري" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-200 dark:hover:bg-slate-700 text-sm font-bold transition">
+            <i data-lucide="moon" class="w-4 h-4 dark:hidden"></i>
+            <i data-lucide="sun" class="w-4 h-4 hidden dark:block text-amber-400"></i>
+            <span class="dark:hidden">داكن</span>
+            <span class="hidden dark:inline">فاتح</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- Controls Row: Search + View Mode Switcher + Expand/Collapse -->
+      <div class="flex flex-col md:flex-row md:items-center gap-2.5">
+        <!-- Search Box -->
+        <div class="relative flex-1">
+          <i data-lucide="search" class="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+          <input
+            id="searchInput"
+            type="text"
+            autocomplete="off"
+            placeholder="ابحث عن محاضرة، مراجعة، امتحان، سنتر، أو سعر..."
+            class="w-full pr-9 pl-9 py-2 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 text-sm text-slate-800 dark:text-slate-100 placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white dark:focus:bg-slate-800 transition"
+          />
+          <button id="clearSearch" type="button" aria-label="مسح البحث" class="hidden absolute left-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-200/70 dark:hover:bg-slate-700 transition">
+            <i data-lucide="x" class="w-4 h-4"></i>
+          </button>
+        </div>
+
+        <!-- View Mode Switcher & Tree Controls -->
+        <div class="flex items-center justify-between md:justify-end gap-2">
+          <!-- Segmented Switcher -->
+          <div class="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+            <button id="viewMindmapBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+              <i data-lucide="git-fork" class="w-4 h-4"></i>
+              <span>خريطة</span>
+            </button>
+            <button id="viewTableBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition">
+              <i data-lucide="table-2" class="w-4 h-4"></i>
+              <span>جدول</span>
+            </button>
+          </div>
+
+          <!-- Mind Map Quick Controls -->
+          <div id="mindmapControls" class="flex items-center gap-1.5">
+            <button id="expandAllBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="chevrons-down" class="w-3.5 h-3.5 text-indigo-500"></i>
+              <span>توسيع</span>
+            </button>
+            <button id="collapseAllBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700 text-xs font-bold text-slate-700 dark:text-slate-200 transition">
+              <i data-lucide="chevrons-up" class="w-3.5 h-3.5 text-slate-500"></i>
+              <span>طي</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Horizontal Scrollable Grade Filter Tabs -->
+      <div id="gradeFilters" class="flex items-center gap-2 overflow-x-auto no-scrollbar pb-0.5 pt-0.5">
+        <!-- Dynamically rendered -->
+      </div>
+    </div>
+  </header>
+
+  <!-- Main Content -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-5 sm:py-7">
+
+    <!-- Config / Permission Alert Banner -->
+    <div id="statusAlert" class="hidden mb-5 rounded-2xl border p-3.5 sm:p-4 flex items-start justify-between gap-3 text-xs sm:text-sm">
+      <div class="flex items-start gap-2.5">
+        <i id="statusAlertIcon" data-lucide="info" class="w-5 h-5 shrink-0 mt-0.5"></i>
+        <div>
+          <p id="statusAlertTitle" class="font-extrabold"></p>
+          <p id="statusAlertMessage" class="mt-0.5 opacity-90 leading-relaxed"></p>
+        </div>
+      </div>
+      <button id="dismissAlertBtn" type="button" aria-label="إغلاق التنبيه" class="p-1 rounded-lg hover:bg-black/5 dark:hover:bg-white/10 shrink-0 transition">
+        <i data-lucide="x" class="w-4 h-4"></i>
+      </button>
+    </div>
+
+    <!-- Initial Loading State -->
+    <div id="loadingState" class="hidden py-16 flex flex-col items-center justify-center text-center gap-3">
+      <div class="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800 flex items-center justify-center">
+        <i data-lucide="loader-2" class="w-6 h-6 text-indigo-600 dark:text-indigo-400 animate-spin"></i>
+      </div>
+      <p class="text-sm font-bold text-slate-600 dark:text-slate-300">جاري تحميل جدول الصفوف من السحابة...</p>
+    </div>
+
+    <!-- Root Banner -->
+    <div id="rootBanner" class="flex flex-col items-center mb-6">
+      <div class="inline-flex flex-wrap items-center justify-center gap-2.5 px-4 sm:px-6 py-2.5 rounded-2xl bg-gradient-to-r from-slate-900 to-indigo-950 dark:from-indigo-950 dark:to-slate-900 text-white shadow-lg shadow-slate-900/10 border border-slate-700/60">
+        <i data-lucide="sparkles" class="w-4 h-4 text-amber-400"></i>
+        <span class="font-extrabold text-sm sm:text-base">جدول الصفوف الدراسية</span>
+        <span id="totalItemsBadge" class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white/15 text-indigo-100 border border-white/15">
+          0 بنود
+        </span>
+      </div>
+      <div class="w-0.5 h-6 bg-gradient-to-b from-indigo-500/60 to-transparent"></div>
+    </div>
+
+    <!-- Mind Map Container -->
+    <section id="mindmapContainer" class="grid grid-cols-1 lg:grid-cols-2 gap-5 items-start">
+      <!-- Rendered dynamically -->
+    </section>
+
+    <!-- Detailed Table Container -->
+    <section id="tableContainer" class="hidden">
+      <div class="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div class="overflow-x-auto">
+          <table class="w-full min-w-[720px] text-right border-collapse">
+            <thead>
+              <tr class="bg-slate-100/90 dark:bg-slate-800/90 border-b border-slate-200 dark:border-slate-700 text-slate-600 dark:text-slate-300 text-xs sm:text-sm font-extrabold">
+                <th class="py-3.5 px-4 w-40">الصف الدراسي</th>
+                <th class="py-3.5 px-4 w-44">التصنيف</th>
+                <th class="py-3.5 px-4 w-52">البند / العنوان</th>
+                <th class="py-3.5 px-4">التفاصيل والمواعيد والأسعار</th>
+                <th class="py-3.5 px-4 w-56">الحالة / الشارات</th>
+                <th class="py-3.5 px-3 w-24 text-center">إجراءات</th>
+              </tr>
+            </thead>
+            <tbody id="tableBody" class="divide-y divide-slate-100 dark:divide-slate-800 text-xs sm:text-sm">
+              <!-- Rendered dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- Empty Search State -->
+    <div id="emptyState" class="hidden py-16 text-center max-w-md mx-auto">
+      <div class="w-16 h-16 mx-auto mb-4 rounded-2xl bg-slate-100 dark:bg-slate-800 flex items-center justify-center text-slate-400">
+        <i data-lucide="search-x" class="w-8 h-8"></i>
+      </div>
+      <h2 class="text-lg font-extrabold text-slate-800 dark:text-slate-100">لا توجد نتائج مطابقة</h2>
+      <p class="text-sm text-slate-500 dark:text-slate-400 mt-1.5 leading-relaxed">
+        جرّب تعديل كلمات البحث أو إزالة فلتر الصف الدراسي لعرض جميع البنود المتاحة.
+      </p>
+      <button id="resetAllBtn" type="button" class="mt-4 inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-bold shadow-sm transition">
+        <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
+        <span>عرض جميع الصفوف</span>
+      </button>
+    </div>
+
+  </main>
+
+  <!-- Footer -->
+  <footer class="border-t border-slate-200 dark:border-slate-800 bg-white/70 dark:bg-slate-900/70 backdrop-blur-sm mt-8">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-slate-500 dark:text-slate-400">
+      <div class="flex flex-wrap items-center justify-center sm:justify-start gap-2">
+        <span class="inline-flex items-center gap-1.5 font-semibold">
+          <i data-lucide="cloud" class="w-4 h-4 text-indigo-500"></i>
+          <span>مزامنة تلقائية عبر Firebase Firestore</span>
+        </span>
+        <span class="hidden sm:inline text-slate-300 dark:text-slate-700">•</span>
+        <span id="lastSavedLabel" class="font-medium">آخر تحديث: —</span>
+      </div>
+
+      <div class="flex flex-wrap items-center justify-center gap-2">
+        <button id="copySummaryBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-bold transition">
+          <i data-lucide="copy" class="w-3.5 h-3.5 text-indigo-500"></i>
+          <span>نسخ ملخص الجدول نصياً</span>
+        </button>
+        <button id="resetDbBtn" type="button" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 dark:hover:bg-rose-900/50 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60 font-bold transition">
+          <i data-lucide="database-backup" class="w-3.5 h-3.5"></i>
+          <span>استعادة البيانات الأصلية</span>
+        </button>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== MODALS ==================== -->
+
+  <!-- 1. Detail Modal -->
+  <div id="detailModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="detailTitle">
+    <div class="modal-animate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[90vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-start justify-between gap-3">
+        <div class="space-y-1.5 min-w-0">
+          <div class="flex flex-wrap items-center gap-2">
+            <span id="detailGradeBadge" class="px-2.5 py-0.5 rounded-full text-xs font-extrabold"></span>
+            <span id="detailCategoryBadge" class="inline-flex items-center gap-1 text-xs font-bold text-slate-500 dark:text-slate-400"></span>
+          </div>
+          <h3 id="detailTitle" class="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white leading-snug"></h3>
+        </div>
+        <button id="closeDetailX" type="button" aria-label="إغلاق" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition shrink-0">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div class="bg-slate-50 dark:bg-slate-800/60 rounded-xl p-4 border border-slate-200/70 dark:border-slate-700/70">
+          <p id="detailBody" class="text-sm sm:text-[15px] text-slate-700 dark:text-slate-200 whitespace-pre-line leading-relaxed"></p>
+        </div>
+        <div id="detailBadges" class="flex flex-wrap gap-2"></div>
+      </div>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <button id="detailEditBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition">
+            <i data-lucide="pencil" class="w-4 h-4"></i>
+            <span>تعديل</span>
+          </button>
+          <button id="detailDeleteBtn" type="button" class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs sm:text-sm font-bold transition">
+            <i data-lucide="trash-2" class="w-4 h-4"></i>
+            <span>حذف</span>
+          </button>
+        </div>
+        <button id="closeDetailBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition">
+          إغلاق
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2. Add/Edit Item Form Modal -->
+  <div id="formModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="formModalTitle">
+    <div class="modal-animate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-xl w-full max-h-[92vh] flex flex-col overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="formModalTitle" class="text-lg font-extrabold text-slate-900 dark:text-white flex items-center gap-2">
+          <i data-lucide="file-plus-2" class="w-5 h-5 text-indigo-500"></i>
+          <span id="formModalTitleText">إضافة بند جديد</span>
+        </h3>
+        <button id="closeFormX" type="button" aria-label="إغلاق" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+
+      <form id="itemForm" class="p-5 overflow-y-auto space-y-4">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label for="formGradeSelect" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">الصف الدراسي</label>
+            <select id="formGradeSelect" required class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+          <div>
+            <label for="formCategorySelect" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">القسم / التصنيف</label>
+            <select id="formCategorySelect" required class="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-indigo-500"></select>
+          </div>
+        </div>
+
+        <div>
+          <label for="formItemTitle" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">عنوان البند</label>
+          <input id="formItemTitle" type="text" required placeholder="مثال: المحاضرة 15 أو مراجعة ليلة الامتحان" class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+
+        <div>
+          <label for="formItemDetails" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">التفاصيل والمواعيد والأسعار</label>
+          <textarea id="formItemDetails" rows="4" required placeholder="أدخل التفاصيل الكاملة هنا... (يمكنك استخدام أسطر متعددة)" class="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm leading-relaxed focus:outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+        </div>
+
+        <!-- Dynamic Badge Builder -->
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <label class="text-xs font-bold text-slate-600 dark:text-slate-300">الشارات الملونة (Badges)</label>
+            <button id="addBadgeFieldBtn" type="button" class="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 dark:hover:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition">
+              <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+              <span>إضافة شارة</span>
+            </button>
+          </div>
+          <div id="badgesInputsContainer" class="space-y-2">
+            <!-- Dynamically populated -->
+          </div>
+        </div>
+      </form>
+
+      <div class="px-5 py-3.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/70 flex items-center justify-end gap-2">
+        <button id="cancelFormBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition">
+          إلغاء
+        </button>
+        <button id="saveItemBtn" type="submit" form="itemForm" class="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold shadow-sm transition">
+          <i data-lucide="save" class="w-4 h-4"></i>
+          <span>حفظ البند</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 3. Edit Category Modal -->
+  <div id="categoryModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="categoryModalTitle">
+    <div class="modal-animate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="categoryModalTitle" class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">تعديل اسم القسم</h3>
+        <button id="closeCategoryX" type="button" aria-label="إغلاق" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="categoryForm" class="p-5 space-y-4">
+        <div>
+          <label for="categoryTitleInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">اسم القسم الرئيسي</label>
+          <input id="categoryTitleInput" type="text" required class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button id="cancelCategoryBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition">إلغاء</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition">حفظ التعديل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 4. Edit Grade Modal -->
+  <div id="gradeModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="gradeModalTitle">
+    <div class="modal-animate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-md w-full overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between">
+        <h3 id="gradeModalTitle" class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">تعديل بيانات الصف الدراسي</h3>
+        <button id="closeGradeX" type="button" aria-label="إغلاق" class="p-1.5 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      <form id="gradeForm" class="p-5 space-y-4">
+        <div>
+          <label for="gradeTitleInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">العنوان الكامل للصف</label>
+          <input id="gradeTitleInput" type="text" required class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div>
+          <label for="gradeShortTitleInput" class="block text-xs font-bold text-slate-600 dark:text-slate-300 mb-1.5">الاسم المختصر (يظهر في أزرار التصفية)</label>
+          <input id="gradeShortTitleInput" type="text" required class="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+        </div>
+        <div class="flex items-center justify-end gap-2 pt-1">
+          <button id="cancelGradeBtn" type="button" class="px-4 py-2 rounded-xl bg-slate-200/80 dark:bg-slate-800 hover:bg-slate-300/80 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition">إلغاء</button>
+          <button type="submit" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs sm:text-sm font-bold transition">حفظ التعديل</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 5. Custom Confirmation Modal -->
+  <div id="confirmModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-slate-950/60 backdrop-blur-sm" role="dialog" aria-modal="true" aria-labelledby="confirmTitle">
+    <div class="modal-animate bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl shadow-2xl max-w-sm w-full overflow-hidden p-5 text-center space-y-4">
+      <div id="confirmIconWrap" class="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+        <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+      </div>
+      <div class="space-y-1.5">
+        <h3 id="confirmTitle" class="text-base sm:text-lg font-extrabold text-slate-900 dark:text-white">تأكيد الإجراء</h3>
+        <p id="confirmMessage" class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 leading-relaxed"></p>
+      </div>
+      <div class="flex items-center justify-center gap-2 pt-1">
+        <button id="confirmCancelBtn" type="button" class="flex-1 px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-xs sm:text-sm font-bold transition">
+          إلغاء
+        </button>
+        <button id="confirmActionBtn" type="button" class="flex-1 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-bold transition">
+          تأكيد
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl bg-slate-900 dark:bg-slate-100 text-white dark:text-slate-900 text-xs sm:text-sm font-bold shadow-xl flex items-center gap-2">
+    <i data-lucide="check-circle-2" class="w-4 h-4 text-emerald-400 dark:text-emerald-600 shrink-0"></i>
+    <span id="toastMessage"></span>
+  </div>
+
+  <!-- Main Module Script -->
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
