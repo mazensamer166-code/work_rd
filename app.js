@@ -1,113 +1,141 @@
-import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
 import {
   getFirestore,
   doc,
   onSnapshot,
   setDoc,
-  serverTimestamp
-} from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
-import { firebaseConfig, DB_CONFIG } from "./config.js";
-import { INITIAL_SCHEDULE_DATA } from "./seed-data.js";
+  serverTimestamp,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+import { firebaseConfig, DB_CONFIG } from './config.js';
+import { INITIAL_SCHEDULE_DATA } from './seed-data.js';
 
 // ==================== CONSTANTS & THEMES ====================
-const UI_STORAGE_KEY = "study_schedule_ui_state_v1";
+const UI_STORAGE_KEY = 'study_schedule_ui_state_v1';
 
 const GRADE_THEMES = {
   emerald: {
-    headerBg: "from-emerald-600 to-teal-600 dark:from-emerald-700 dark:to-teal-800",
-    cardBorder: "border-emerald-200/80 dark:border-emerald-800/70",
-    treeColor: "text-emerald-500 dark:text-emerald-400",
-    catBg: "bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40",
-    catIcon: "bg-emerald-100 text-emerald-700 dark:bg-emerald-900/70 dark:text-emerald-300",
-    badge: "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800",
-    tabActive: "bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/20",
-    itemHover: "hover:border-emerald-300 dark:hover:border-emerald-700"
+    headerBg:
+      'from-emerald-600 to-teal-600 dark:from-emerald-700 dark:to-teal-800',
+    cardBorder: 'border-emerald-200/80 dark:border-emerald-800/70',
+    treeColor: 'text-emerald-500 dark:text-emerald-400',
+    catBg:
+      'bg-emerald-50/70 dark:bg-emerald-950/30 hover:bg-emerald-100/70 dark:hover:bg-emerald-900/40',
+    catIcon:
+      'bg-emerald-100 text-emerald-700 dark:bg-emerald-900/70 dark:text-emerald-300',
+    badge:
+      'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800',
+    tabActive:
+      'bg-emerald-600 text-white border-emerald-600 shadow-sm shadow-emerald-500/20',
+    itemHover: 'hover:border-emerald-300 dark:hover:border-emerald-700',
   },
   blue: {
-    headerBg: "from-blue-600 to-indigo-600 dark:from-blue-700 dark:to-indigo-800",
-    cardBorder: "border-blue-200/80 dark:border-blue-800/70",
-    treeColor: "text-blue-500 dark:text-blue-400",
-    catBg: "bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 dark:hover:bg-blue-900/40",
-    catIcon: "bg-blue-100 text-blue-700 dark:bg-blue-900/70 dark:text-blue-300",
-    badge: "bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-800",
-    tabActive: "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20",
-    itemHover: "hover:border-blue-300 dark:hover:border-blue-700"
+    headerBg:
+      'from-blue-600 to-indigo-600 dark:from-blue-700 dark:to-indigo-800',
+    cardBorder: 'border-blue-200/80 dark:border-blue-800/70',
+    treeColor: 'text-blue-500 dark:text-blue-400',
+    catBg:
+      'bg-blue-50/70 dark:bg-blue-950/30 hover:bg-blue-100/70 dark:hover:bg-blue-900/40',
+    catIcon: 'bg-blue-100 text-blue-700 dark:bg-blue-900/70 dark:text-blue-300',
+    badge:
+      'bg-blue-100 text-blue-800 border-blue-200 dark:bg-blue-950/70 dark:text-blue-300 dark:border-blue-800',
+    tabActive:
+      'bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-500/20',
+    itemHover: 'hover:border-blue-300 dark:hover:border-blue-700',
   },
   purple: {
-    headerBg: "from-purple-600 to-fuchsia-600 dark:from-purple-700 dark:to-fuchsia-800",
-    cardBorder: "border-purple-200/80 dark:border-purple-800/70",
-    treeColor: "text-purple-500 dark:text-purple-400",
-    catBg: "bg-purple-50/70 dark:bg-purple-950/30 hover:bg-purple-100/70 dark:hover:bg-purple-900/40",
-    catIcon: "bg-purple-100 text-purple-700 dark:bg-purple-900/70 dark:text-purple-300",
-    badge: "bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800",
-    tabActive: "bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-500/20",
-    itemHover: "hover:border-purple-300 dark:hover:border-purple-700"
+    headerBg:
+      'from-purple-600 to-fuchsia-600 dark:from-purple-700 dark:to-fuchsia-800',
+    cardBorder: 'border-purple-200/80 dark:border-purple-800/70',
+    treeColor: 'text-purple-500 dark:text-purple-400',
+    catBg:
+      'bg-purple-50/70 dark:bg-purple-950/30 hover:bg-purple-100/70 dark:hover:bg-purple-900/40',
+    catIcon:
+      'bg-purple-100 text-purple-700 dark:bg-purple-900/70 dark:text-purple-300',
+    badge:
+      'bg-purple-100 text-purple-800 border-purple-200 dark:bg-purple-950/70 dark:text-purple-300 dark:border-purple-800',
+    tabActive:
+      'bg-purple-600 text-white border-purple-600 shadow-sm shadow-purple-500/20',
+    itemHover: 'hover:border-purple-300 dark:hover:border-purple-700',
   },
   amber: {
-    headerBg: "from-amber-500 to-orange-600 dark:from-amber-600 dark:to-orange-700",
-    cardBorder: "border-amber-200/80 dark:border-amber-800/70",
-    treeColor: "text-amber-500 dark:text-amber-400",
-    catBg: "bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-900/40",
-    catIcon: "bg-amber-100 text-amber-700 dark:bg-amber-900/70 dark:text-amber-300",
-    badge: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800",
-    tabActive: "bg-amber-600 text-white border-amber-600 shadow-sm shadow-amber-500/20",
-    itemHover: "hover:border-amber-300 dark:hover:border-amber-700"
-  }
+    headerBg:
+      'from-amber-500 to-orange-600 dark:from-amber-600 dark:to-orange-700',
+    cardBorder: 'border-amber-200/80 dark:border-amber-800/70',
+    treeColor: 'text-amber-500 dark:text-amber-400',
+    catBg:
+      'bg-amber-50/70 dark:bg-amber-950/30 hover:bg-amber-100/70 dark:hover:bg-amber-900/40',
+    catIcon:
+      'bg-amber-100 text-amber-700 dark:bg-amber-900/70 dark:text-amber-300',
+    badge:
+      'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800',
+    tabActive:
+      'bg-amber-600 text-white border-amber-600 shadow-sm shadow-amber-500/20',
+    itemHover: 'hover:border-amber-300 dark:hover:border-amber-700',
+  },
 };
 
 const BADGE_STYLES = {
-  success: "bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800",
-  info: "bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800",
-  price: "bg-indigo-900 text-white border-indigo-950 dark:bg-indigo-600 dark:text-white dark:border-indigo-500",
-  warning: "bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800",
-  danger: "bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800",
-  neutral: "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700"
+  success:
+    'bg-emerald-100 text-emerald-800 border-emerald-200 dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800',
+  info: 'bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950/70 dark:text-sky-300 dark:border-sky-800',
+  price:
+    'bg-indigo-900 text-white border-indigo-950 dark:bg-indigo-600 dark:text-white dark:border-indigo-500',
+  warning:
+    'bg-amber-100 text-amber-800 border-amber-200 dark:bg-amber-950/70 dark:text-amber-300 dark:border-amber-800',
+  danger:
+    'bg-rose-100 text-rose-800 border-rose-200 dark:bg-rose-950/70 dark:text-rose-300 dark:border-rose-800',
+  neutral:
+    'bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
 };
 
 const BADGE_TYPE_LABELS = [
-  { value: "success", label: "نجاح / متاح (أخضر)" },
-  { value: "info", label: "معلومة (أزرق)" },
-  { value: "price", label: "سعر (أزرق غامق)" },
-  { value: "warning", label: "تنبيه / موعد (برتقالي)" },
-  { value: "danger", label: "مغلق / هام جداً (أحمر)" },
-  { value: "neutral", label: "محايد (رمادي)" }
+  { value: 'success', label: 'نجاح / متاح (أخضر)' },
+  { value: 'info', label: 'معلومة (أزرق)' },
+  { value: 'price', label: 'سعر (أزرق غامق)' },
+  { value: 'warning', label: 'تنبيه / موعد (برتقالي)' },
+  { value: 'danger', label: 'مغلق / هام جداً (أحمر)' },
+  { value: 'neutral', label: 'محايد (رمادي)' },
 ];
 
 // ==================== APPLICATION STATE ====================
 let mindMapData = [];
-let searchQuery = "";
+let searchQuery = '';
 let db = null;
 let scheduleDocRef = null;
 let isCloudConfigured = false;
 let isSeeding = false;
 
-let editingTarget = null;       // { gradeId, categoryId, itemIndex } | null
+let editingTarget = null; // { gradeId, categoryId, itemIndex } | null
 let editingCategoryTarget = null; // { gradeId, categoryId } | null
-let editingGradeId = null;      // string | null
-let detailTarget = null;        // { gradeId, categoryId, itemIndex } | null
+let editingGradeId = null; // string | null
+let detailTarget = null; // { gradeId, categoryId, itemIndex } | null
 let confirmCallback = null;
 let toastTimer = null;
+let hasInitialCollapsed = false;
 
 function loadUiState() {
-  const prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+  const prefersDark =
+    window.matchMedia &&
+    window.matchMedia('(prefers-color-scheme: dark)').matches;
   const fallback = {
-    selectedGrade: "all",
-    viewMode: "mindmap",
+    selectedGrade: 'all',
+    viewMode: 'mindmap',
     collapsedCategories: {},
-    isDark: prefersDark
+    isDark: prefersDark,
   };
   try {
     const raw = localStorage.getItem(UI_STORAGE_KEY);
     if (!raw) return fallback;
     const parsed = JSON.parse(raw);
     return {
-      selectedGrade: parsed.selectedGrade || "all",
-      viewMode: parsed.viewMode === "table" ? "table" : "mindmap",
+      selectedGrade: parsed.selectedGrade || 'all',
+      viewMode: parsed.viewMode === 'table' ? 'table' : 'mindmap',
       collapsedCategories:
-        parsed.collapsedCategories && typeof parsed.collapsedCategories === "object"
+        parsed.collapsedCategories &&
+        typeof parsed.collapsedCategories === 'object'
           ? parsed.collapsedCategories
           : {},
-      isDark: typeof parsed.isDark === "boolean" ? parsed.isDark : prefersDark
+      isDark: typeof parsed.isDark === 'boolean' ? parsed.isDark : prefersDark,
     };
   } catch {
     return fallback;
@@ -126,134 +154,134 @@ function saveUiState() {
 
 // ==================== DOM ELEMENTS ====================
 const els = {
-  dbSyncBadge: document.getElementById("dbSyncBadge"),
-  dbSyncDot: document.getElementById("dbSyncDot"),
-  dbSyncText: document.getElementById("dbSyncText"),
-  mobileAddBtn: document.getElementById("mobileAddBtn"),
-  desktopAddBtn: document.getElementById("desktopAddBtn"),
-  mobileThemeBtn: document.getElementById("mobileThemeBtn"),
-  desktopThemeBtn: document.getElementById("desktopThemeBtn"),
-  searchInput: document.getElementById("searchInput"),
-  clearSearch: document.getElementById("clearSearch"),
-  viewMindmapBtn: document.getElementById("viewMindmapBtn"),
-  viewTableBtn: document.getElementById("viewTableBtn"),
-  mindmapControls: document.getElementById("mindmapControls"),
-  expandAllBtn: document.getElementById("expandAllBtn"),
-  collapseAllBtn: document.getElementById("collapseAllBtn"),
-  gradeFilters: document.getElementById("gradeFilters"),
+  dbSyncBadge: document.getElementById('dbSyncBadge'),
+  dbSyncDot: document.getElementById('dbSyncDot'),
+  dbSyncText: document.getElementById('dbSyncText'),
+  mobileAddBtn: document.getElementById('mobileAddBtn'),
+  desktopAddBtn: document.getElementById('desktopAddBtn'),
+  mobileThemeBtn: document.getElementById('mobileThemeBtn'),
+  desktopThemeBtn: document.getElementById('desktopThemeBtn'),
+  searchInput: document.getElementById('searchInput'),
+  clearSearch: document.getElementById('clearSearch'),
+  viewMindmapBtn: document.getElementById('viewMindmapBtn'),
+  viewTableBtn: document.getElementById('viewTableBtn'),
+  mindmapControls: document.getElementById('mindmapControls'),
+  expandAllBtn: document.getElementById('expandAllBtn'),
+  collapseAllBtn: document.getElementById('collapseAllBtn'),
+  gradeFilters: document.getElementById('gradeFilters'),
 
-  statusAlert: document.getElementById("statusAlert"),
-  statusAlertIcon: document.getElementById("statusAlertIcon"),
-  statusAlertTitle: document.getElementById("statusAlertTitle"),
-  statusAlertMessage: document.getElementById("statusAlertMessage"),
-  dismissAlertBtn: document.getElementById("dismissAlertBtn"),
-  loadingState: document.getElementById("loadingState"),
+  statusAlert: document.getElementById('statusAlert'),
+  statusAlertIcon: document.getElementById('statusAlertIcon'),
+  statusAlertTitle: document.getElementById('statusAlertTitle'),
+  statusAlertMessage: document.getElementById('statusAlertMessage'),
+  dismissAlertBtn: document.getElementById('dismissAlertBtn'),
+  loadingState: document.getElementById('loadingState'),
 
-  rootBanner: document.getElementById("rootBanner"),
-  totalItemsBadge: document.getElementById("totalItemsBadge"),
-  mindmapContainer: document.getElementById("mindmapContainer"),
-  tableContainer: document.getElementById("tableContainer"),
-  tableBody: document.getElementById("tableBody"),
-  emptyState: document.getElementById("emptyState"),
-  resetAllBtn: document.getElementById("resetAllBtn"),
+  rootBanner: document.getElementById('rootBanner'),
+  totalItemsBadge: document.getElementById('totalItemsBadge'),
+  mindmapContainer: document.getElementById('mindmapContainer'),
+  tableContainer: document.getElementById('tableContainer'),
+  tableBody: document.getElementById('tableBody'),
+  emptyState: document.getElementById('emptyState'),
+  resetAllBtn: document.getElementById('resetAllBtn'),
 
-  lastSavedLabel: document.getElementById("lastSavedLabel"),
-  copySummaryBtn: document.getElementById("copySummaryBtn"),
-  resetDbBtn: document.getElementById("resetDbBtn"),
+  lastSavedLabel: document.getElementById('lastSavedLabel'),
+  copySummaryBtn: document.getElementById('copySummaryBtn'),
+  resetDbBtn: document.getElementById('resetDbBtn'),
 
   // Detail Modal
-  detailModal: document.getElementById("detailModal"),
-  detailGradeBadge: document.getElementById("detailGradeBadge"),
-  detailCategoryBadge: document.getElementById("detailCategoryBadge"),
-  detailTitle: document.getElementById("detailTitle"),
-  detailBody: document.getElementById("detailBody"),
-  detailBadges: document.getElementById("detailBadges"),
-  detailEditBtn: document.getElementById("detailEditBtn"),
-  detailDeleteBtn: document.getElementById("detailDeleteBtn"),
-  closeDetailX: document.getElementById("closeDetailX"),
-  closeDetailBtn: document.getElementById("closeDetailBtn"),
+  detailModal: document.getElementById('detailModal'),
+  detailGradeBadge: document.getElementById('detailGradeBadge'),
+  detailCategoryBadge: document.getElementById('detailCategoryBadge'),
+  detailTitle: document.getElementById('detailTitle'),
+  detailBody: document.getElementById('detailBody'),
+  detailBadges: document.getElementById('detailBadges'),
+  detailEditBtn: document.getElementById('detailEditBtn'),
+  detailDeleteBtn: document.getElementById('detailDeleteBtn'),
+  closeDetailX: document.getElementById('closeDetailX'),
+  closeDetailBtn: document.getElementById('closeDetailBtn'),
 
   // Add/Edit Item Modal
-  formModal: document.getElementById("formModal"),
-  formModalTitleText: document.getElementById("formModalTitleText"),
-  itemForm: document.getElementById("itemForm"),
-  formGradeSelect: document.getElementById("formGradeSelect"),
-  formCategorySelect: document.getElementById("formCategorySelect"),
-  formItemTitle: document.getElementById("formItemTitle"),
-  formItemDetails: document.getElementById("formItemDetails"),
-  badgesInputsContainer: document.getElementById("badgesInputsContainer"),
-  addBadgeFieldBtn: document.getElementById("addBadgeFieldBtn"),
-  closeFormX: document.getElementById("closeFormX"),
-  cancelFormBtn: document.getElementById("cancelFormBtn"),
+  formModal: document.getElementById('formModal'),
+  formModalTitleText: document.getElementById('formModalTitleText'),
+  itemForm: document.getElementById('itemForm'),
+  formGradeSelect: document.getElementById('formGradeSelect'),
+  formCategorySelect: document.getElementById('formCategorySelect'),
+  formItemTitle: document.getElementById('formItemTitle'),
+  formItemDetails: document.getElementById('formItemDetails'),
+  badgesInputsContainer: document.getElementById('badgesInputsContainer'),
+  addBadgeFieldBtn: document.getElementById('addBadgeFieldBtn'),
+  closeFormX: document.getElementById('closeFormX'),
+  cancelFormBtn: document.getElementById('cancelFormBtn'),
 
   // Edit Category Modal
-  categoryModal: document.getElementById("categoryModal"),
-  categoryForm: document.getElementById("categoryForm"),
-  categoryTitleInput: document.getElementById("categoryTitleInput"),
-  closeCategoryX: document.getElementById("closeCategoryX"),
-  cancelCategoryBtn: document.getElementById("cancelCategoryBtn"),
+  categoryModal: document.getElementById('categoryModal'),
+  categoryForm: document.getElementById('categoryForm'),
+  categoryTitleInput: document.getElementById('categoryTitleInput'),
+  closeCategoryX: document.getElementById('closeCategoryX'),
+  cancelCategoryBtn: document.getElementById('cancelCategoryBtn'),
 
   // Edit Grade Modal
-  gradeModal: document.getElementById("gradeModal"),
-  gradeForm: document.getElementById("gradeForm"),
-  gradeTitleInput: document.getElementById("gradeTitleInput"),
-  gradeShortTitleInput: document.getElementById("gradeShortTitleInput"),
-  closeGradeX: document.getElementById("closeGradeX"),
-  cancelGradeBtn: document.getElementById("cancelGradeBtn"),
+  gradeModal: document.getElementById('gradeModal'),
+  gradeForm: document.getElementById('gradeForm'),
+  gradeTitleInput: document.getElementById('gradeTitleInput'),
+  gradeShortTitleInput: document.getElementById('gradeShortTitleInput'),
+  closeGradeX: document.getElementById('closeGradeX'),
+  cancelGradeBtn: document.getElementById('cancelGradeBtn'),
 
   // Confirm Modal
-  confirmModal: document.getElementById("confirmModal"),
-  confirmTitle: document.getElementById("confirmTitle"),
-  confirmMessage: document.getElementById("confirmMessage"),
-  confirmCancelBtn: document.getElementById("confirmCancelBtn"),
-  confirmActionBtn: document.getElementById("confirmActionBtn"),
+  confirmModal: document.getElementById('confirmModal'),
+  confirmTitle: document.getElementById('confirmTitle'),
+  confirmMessage: document.getElementById('confirmMessage'),
+  confirmCancelBtn: document.getElementById('confirmCancelBtn'),
+  confirmActionBtn: document.getElementById('confirmActionBtn'),
 
   // Toast
-  toast: document.getElementById("toast"),
-  toastMessage: document.getElementById("toastMessage")
+  toast: document.getElementById('toast'),
+  toastMessage: document.getElementById('toastMessage'),
 };
 
 // ==================== HELPERS ====================
 function refreshIcons() {
-  if (window.lucide && typeof window.lucide.createIcons === "function") {
+  if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
 }
 
-function escapeHtml(str = "") {
+function escapeHtml(str = '') {
   return String(str)
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
 }
 
-function normalizeArabic(text = "") {
+function normalizeArabic(text = '') {
   return String(text)
-    .replace(/[\u064B-\u065F\u0670]/g, "")
-    .replace(/[أإآ]/g, "ا")
-    .replace(/ة/g, "ه")
-    .replace(/ى/g, "ي")
+    .replace(/[\u064B-\u065F\u0670]/g, '')
+    .replace(/[أإآ]/g, 'ا')
+    .replace(/ة/g, 'ه')
+    .replace(/ى/g, 'ي')
     .toLowerCase()
     .trim();
 }
 
-function highlightArabicText(rawText = "", rawQuery = "") {
+function highlightArabicText(rawText = '', rawQuery = '') {
   const text = String(rawText);
   const normQuery = normalizeArabic(rawQuery);
   if (!normQuery) return escapeHtml(text);
 
   // Build normalized string while mapping each normalized char back to raw string indices
-  let normChars = "";
+  let normChars = '';
   const indexMap = [];
   for (let i = 0; i < text.length; i++) {
     const ch = text[i];
     if (/[\u064B-\u065F\u0670]/.test(ch)) continue;
     let mapped = ch.toLowerCase();
-    if (mapped === "أ" || mapped === "إ" || mapped === "آ") mapped = "ا";
-    else if (mapped === "ة") mapped = "ه";
-    else if (mapped === "ى") mapped = "ي";
+    if (mapped === 'أ' || mapped === 'إ' || mapped === 'آ') mapped = 'ا';
+    else if (mapped === 'ة') mapped = 'ه';
+    else if (mapped === 'ى') mapped = 'ي';
     normChars += mapped;
     indexMap.push(i);
   }
@@ -276,7 +304,7 @@ function highlightArabicText(rawText = "", rawQuery = "") {
 
   if (ranges.length === 0) return escapeHtml(text);
 
-  let result = "";
+  let result = '';
   let cursor = 0;
   for (const [s, e] of ranges) {
     if (s > cursor) {
@@ -295,85 +323,114 @@ function getTheme(colorName) {
   return GRADE_THEMES[colorName] || GRADE_THEMES.blue;
 }
 
-function renderBadgeHtml(badge, query = "") {
+function renderBadgeHtml(badge, query = '') {
   const style = BADGE_STYLES[badge.type] || BADGE_STYLES.neutral;
-  return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${style}">${highlightArabicText(badge.text || "", query)}</span>`;
+  return `<span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${style}">${highlightArabicText(badge.text || '', query)}</span>`;
 }
 
 function showToast(message) {
   els.toastMessage.textContent = message;
-  els.toast.classList.remove("hidden");
+  els.toast.classList.remove('hidden');
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
-    els.toast.classList.add("hidden");
+    els.toast.classList.add('hidden');
   }, 3000);
 }
 
 function setSyncStatus(mode, text) {
   els.dbSyncText.textContent = text;
-  els.dbSyncDot.className = "w-2 h-2 rounded-full";
+  els.dbSyncDot.className = 'w-2 h-2 rounded-full';
   els.dbSyncBadge.className =
-    "inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all";
+    'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-bold border transition-all';
 
-  if (mode === "connected") {
-    els.dbSyncDot.classList.add("bg-emerald-500");
+  if (mode === 'connected') {
+    els.dbSyncDot.classList.add('bg-emerald-500');
     els.dbSyncBadge.classList.add(
-      "bg-emerald-50", "text-emerald-700", "border-emerald-200",
-      "dark:bg-emerald-950/60", "dark:text-emerald-300", "dark:border-emerald-800"
+      'bg-emerald-50',
+      'text-emerald-700',
+      'border-emerald-200',
+      'dark:bg-emerald-950/60',
+      'dark:text-emerald-300',
+      'dark:border-emerald-800'
     );
-  } else if (mode === "syncing") {
-    els.dbSyncDot.classList.add("bg-sky-500", "animate-ping");
+  } else if (mode === 'syncing') {
+    els.dbSyncDot.classList.add('bg-sky-500', 'animate-ping');
     els.dbSyncBadge.classList.add(
-      "bg-sky-50", "text-sky-700", "border-sky-200",
-      "dark:bg-sky-950/60", "dark:text-sky-300", "dark:border-sky-800"
+      'bg-sky-50',
+      'text-sky-700',
+      'border-sky-200',
+      'dark:bg-sky-950/60',
+      'dark:text-sky-300',
+      'dark:border-sky-800'
     );
-  } else if (mode === "preview") {
-    els.dbSyncDot.classList.add("bg-amber-500");
+  } else if (mode === 'preview') {
+    els.dbSyncDot.classList.add('bg-amber-500');
     els.dbSyncBadge.classList.add(
-      "bg-amber-50", "text-amber-700", "border-amber-200",
-      "dark:bg-amber-950/60", "dark:text-amber-300", "dark:border-amber-800"
+      'bg-amber-50',
+      'text-amber-700',
+      'border-amber-200',
+      'dark:bg-amber-950/60',
+      'dark:text-amber-300',
+      'dark:border-amber-800'
     );
   } else {
-    els.dbSyncDot.classList.add("bg-rose-500");
+    els.dbSyncDot.classList.add('bg-rose-500');
     els.dbSyncBadge.classList.add(
-      "bg-rose-50", "text-rose-700", "border-rose-200",
-      "dark:bg-rose-950/60", "dark:text-rose-300", "dark:border-rose-800"
+      'bg-rose-50',
+      'text-rose-700',
+      'border-rose-200',
+      'dark:bg-rose-950/60',
+      'dark:text-rose-300',
+      'dark:border-rose-800'
     );
   }
 }
 
 function showStatusAlert(variant, title, message) {
-  els.statusAlert.className = "mb-5 rounded-2xl border p-3.5 sm:p-4 flex items-start justify-between gap-3 text-xs sm:text-sm";
-  if (variant === "warning") {
+  els.statusAlert.className =
+    'mb-5 rounded-2xl border p-3.5 sm:p-4 flex items-start justify-between gap-3 text-xs sm:text-sm';
+  if (variant === 'warning') {
     els.statusAlert.classList.add(
-      "bg-amber-50/90", "border-amber-200", "text-amber-900",
-      "dark:bg-amber-950/40", "dark:border-amber-800/70", "dark:text-amber-200"
+      'bg-amber-50/90',
+      'border-amber-200',
+      'text-amber-900',
+      'dark:bg-amber-950/40',
+      'dark:border-amber-800/70',
+      'dark:text-amber-200'
     );
-    els.statusAlertIcon.setAttribute("data-lucide", "alert-circle");
-  } else if (variant === "error") {
+    els.statusAlertIcon.setAttribute('data-lucide', 'alert-circle');
+  } else if (variant === 'error') {
     els.statusAlert.classList.add(
-      "bg-rose-50/90", "border-rose-200", "text-rose-900",
-      "dark:bg-rose-950/40", "dark:border-rose-800/70", "dark:text-rose-200"
+      'bg-rose-50/90',
+      'border-rose-200',
+      'text-rose-900',
+      'dark:bg-rose-950/40',
+      'dark:border-rose-800/70',
+      'dark:text-rose-200'
     );
-    els.statusAlertIcon.setAttribute("data-lucide", "shield-alert");
+    els.statusAlertIcon.setAttribute('data-lucide', 'shield-alert');
   } else {
     els.statusAlert.classList.add(
-      "bg-sky-50/90", "border-sky-200", "text-sky-900",
-      "dark:bg-sky-950/40", "dark:border-sky-800/70", "dark:text-sky-200"
+      'bg-sky-50/90',
+      'border-sky-200',
+      'text-sky-900',
+      'dark:bg-sky-950/40',
+      'dark:border-sky-800/70',
+      'dark:text-sky-200'
     );
-    els.statusAlertIcon.setAttribute("data-lucide", "info");
+    els.statusAlertIcon.setAttribute('data-lucide', 'info');
   }
   els.statusAlertTitle.textContent = title;
   els.statusAlertMessage.textContent = message;
-  els.statusAlert.classList.remove("hidden");
+  els.statusAlert.classList.remove('hidden');
   refreshIcons();
 }
 
 function formatArabicTime(date = new Date()) {
   try {
-    return date.toLocaleTimeString("ar-EG", {
-      hour: "2-digit",
-      minute: "2-digit"
+    return date.toLocaleTimeString('ar-EG', {
+      hour: '2-digit',
+      minute: '2-digit',
     });
   } catch {
     return date.toTimeString().slice(0, 5);
@@ -382,12 +439,12 @@ function formatArabicTime(date = new Date()) {
 
 function formatArabicDateTime(date = new Date()) {
   try {
-    return date.toLocaleString("ar-EG", {
-      year: "numeric",
-      month: "short",
-      day: "numeric",
-      hour: "2-digit",
-      minute: "2-digit"
+    return date.toLocaleString('ar-EG', {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
     });
   } catch {
     return date.toISOString();
@@ -396,7 +453,7 @@ function formatArabicDateTime(date = new Date()) {
 
 // ==================== THEME ====================
 function applyTheme() {
-  document.documentElement.classList.toggle("dark", uiState.isDark);
+  document.documentElement.classList.toggle('dark', uiState.isDark);
   refreshIcons();
 }
 
@@ -411,20 +468,25 @@ function getFilteredData() {
   const normQuery = normalizeArabic(searchQuery);
 
   return mindMapData
-    .filter((grade) => uiState.selectedGrade === "all" || grade.id === uiState.selectedGrade)
+    .filter(
+      (grade) =>
+        uiState.selectedGrade === 'all' || grade.id === uiState.selectedGrade
+    )
     .map((grade) => {
       const filteredCategories = (grade.categories || [])
         .map((category) => {
           const itemsWithIndex = (category.items || []).map((item, idx) => ({
             ...item,
-            __originalIndex: idx
+            __originalIndex: idx,
           }));
 
           if (!normQuery) {
             return { ...category, items: itemsWithIndex };
           }
 
-          const categoryMatches = normalizeArabic(category.title).includes(normQuery);
+          const categoryMatches = normalizeArabic(category.title).includes(
+            normQuery
+          );
           const gradeMatches = normalizeArabic(grade.title).includes(normQuery);
 
           const matchedItems = itemsWithIndex.filter((item) => {
@@ -449,33 +511,40 @@ function getFilteredData() {
 // ==================== RENDERING ====================
 function renderGradeFilters() {
   const totalCount = mindMapData.reduce(
-    (sum, g) => sum + (g.categories || []).reduce((cSum, c) => cSum + (c.items || []).length, 0),
+    (sum, g) =>
+      sum +
+      (g.categories || []).reduce(
+        (cSum, c) => cSum + (c.items || []).length,
+        0
+      ),
     0
   );
 
   // If the selected grade no longer exists (e.g. after reset), fallback to "all"
   if (
-    uiState.selectedGrade !== "all" &&
+    uiState.selectedGrade !== 'all' &&
     !mindMapData.some((g) => g.id === uiState.selectedGrade)
   ) {
-    uiState.selectedGrade = "all";
+    uiState.selectedGrade = 'all';
     saveUiState();
   }
 
-  const allActive = uiState.selectedGrade === "all";
+  const allActive = uiState.selectedGrade === 'all';
   let html = `
     <button
       type="button"
       data-grade-filter="all"
       class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition ${
         allActive
-          ? "bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600 shadow-sm"
-          : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+          ? 'bg-slate-900 text-white border-slate-900 dark:bg-indigo-600 dark:border-indigo-600 shadow-sm'
+          : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
       }"
     >
       <span>الكل</span>
       <span class="px-1.5 py-0.2 rounded-full text-[11px] ${
-        allActive ? "bg-white/20 text-white" : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+        allActive
+          ? 'bg-white/20 text-white'
+          : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
       }">${totalCount}</span>
     </button>
   `;
@@ -495,21 +564,23 @@ function renderGradeFilters() {
         class="shrink-0 inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-bold border transition ${
           isActive
             ? theme.tabActive
-            : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700"
+            : 'bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-700'
         }"
       >
         <span>${escapeHtml(grade.shortTitle || grade.title)}</span>
         <span class="px-1.5 py-0.2 rounded-full text-[11px] ${
-          isActive ? "bg-white/20 text-white" : "bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+          isActive
+            ? 'bg-white/20 text-white'
+            : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'
         }">${count}</span>
       </button>
     `;
   }
 
   els.gradeFilters.innerHTML = html;
-  els.gradeFilters.querySelectorAll("[data-grade-filter]").forEach((btn) => {
-    btn.addEventListener("click", () => {
-      uiState.selectedGrade = btn.getAttribute("data-grade-filter");
+  els.gradeFilters.querySelectorAll('[data-grade-filter]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      uiState.selectedGrade = btn.getAttribute('data-grade-filter');
       saveUiState();
       renderApp();
     });
@@ -517,9 +588,11 @@ function renderGradeFilters() {
 }
 
 function updateViewSwitcherUI() {
-  const isMindmap = uiState.viewMode === "mindmap";
-  const activeClasses = "bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm";
-  const inactiveClasses = "text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white";
+  const isMindmap = uiState.viewMode === 'mindmap';
+  const activeClasses =
+    'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm';
+  const inactiveClasses =
+    'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
 
   els.viewMindmapBtn.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition ${
     isMindmap ? activeClasses : inactiveClasses
@@ -528,14 +601,14 @@ function updateViewSwitcherUI() {
     !isMindmap ? activeClasses : inactiveClasses
   }`;
 
-  els.mindmapControls.classList.toggle("hidden", !isMindmap);
+  els.mindmapControls.classList.toggle('hidden', !isMindmap);
 }
 
 function renderMindMap(filteredGrades) {
   const isSingle = filteredGrades.length === 1;
   els.mindmapContainer.className = isSingle
-    ? "grid grid-cols-1 max-w-4xl mx-auto gap-5 items-start"
-    : "grid grid-cols-1 lg:grid-cols-2 gap-5 items-start";
+    ? 'grid grid-cols-1 max-w-4xl mx-auto gap-5 items-start'
+    : 'grid grid-cols-1 lg:grid-cols-2 gap-5 items-start';
 
   const hasSearch = normalizeArabic(searchQuery).length > 0;
 
@@ -549,13 +622,14 @@ function renderMindMap(filteredGrades) {
 
       const categoriesHtml = (grade.categories || [])
         .map((cat) => {
-          const isCollapsed = !hasSearch && Boolean(uiState.collapsedCategories[cat.id]);
+          const isCollapsed =
+            !hasSearch && Boolean(uiState.collapsedCategories[cat.id]);
           const itemsHtml = (cat.items || [])
             .map((item) => {
               const origIdx = item.__originalIndex;
               const badgesHtml = (item.badges || [])
                 .map((b) => renderBadgeHtml(b, searchQuery))
-                .join("");
+                .join('');
 
               return `
                 <div
@@ -596,12 +670,12 @@ function renderMindMap(filteredGrades) {
                   ${
                     badgesHtml
                       ? `<div class="mt-2.5 flex flex-wrap gap-1.5">${badgesHtml}</div>`
-                      : ""
+                      : ''
                   }
                 </div>
               `;
             })
-            .join("");
+            .join('');
 
           return `
             <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-900/40">
@@ -611,7 +685,7 @@ function renderMindMap(filteredGrades) {
               >
                 <div class="flex items-center gap-2 min-w-0">
                   <span class="w-7 h-7 rounded-lg ${theme.catIcon} flex items-center justify-center shrink-0">
-                    <i data-lucide="${escapeHtml(cat.icon || "folder")}" class="w-4 h-4"></i>
+                    <i data-lucide="${escapeHtml(cat.icon || 'folder')}" class="w-4 h-4"></i>
                   </span>
                   <h3 class="font-extrabold text-xs sm:text-sm text-slate-800 dark:text-slate-100 truncate">
                     ${highlightArabicText(cat.title, searchQuery)}
@@ -639,7 +713,7 @@ function renderMindMap(filteredGrades) {
                     <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
                   </button>
                   <span class="p-1 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
-                    isCollapsed ? "rotate-90" : "rotate-0"
+                    isCollapsed ? 'rotate-90' : 'rotate-0'
                   }">
                     <i data-lucide="chevron-down" class="w-4 h-4"></i>
                   </span>
@@ -648,7 +722,7 @@ function renderMindMap(filteredGrades) {
 
               ${
                 isCollapsed
-                  ? ""
+                  ? ''
                   : `
                 <div class="node-enter tree-line-v ${theme.treeColor} py-3 pl-3 pr-1 space-y-2.5">
                   ${
@@ -661,7 +735,7 @@ function renderMindMap(filteredGrades) {
             </div>
           `;
         })
-        .join("");
+        .join('');
 
       return `
         <article class="bg-white dark:bg-slate-900 rounded-2xl border ${theme.cardBorder} shadow-sm overflow-hidden transition-shadow hover:shadow-md">
@@ -669,7 +743,7 @@ function renderMindMap(filteredGrades) {
           <div class="bg-gradient-to-l ${theme.headerBg} px-4 sm:px-5 py-3.5 text-white flex items-center justify-between gap-3">
             <div class="flex items-center gap-2.5 min-w-0">
               <div class="w-9 h-9 rounded-xl bg-white/15 backdrop-blur-sm flex items-center justify-center shrink-0 border border-white/20">
-                <i data-lucide="${escapeHtml(grade.icon || "graduation-cap")}" class="w-5 h-5"></i>
+                <i data-lucide="${escapeHtml(grade.icon || 'graduation-cap')}" class="w-5 h-5"></i>
               </div>
               <div class="min-w-0">
                 <h2 class="font-extrabold text-sm sm:text-base leading-snug truncate">
@@ -683,7 +757,7 @@ function renderMindMap(filteredGrades) {
 
             <div class="flex items-center gap-1.5 shrink-0">
               <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white/20 border border-white/20">
-                ${escapeHtml(grade.shortTitle || "")}
+                ${escapeHtml(grade.shortTitle || '')}
               </span>
               <button
                 type="button"
@@ -703,7 +777,7 @@ function renderMindMap(filteredGrades) {
         </article>
       `;
     })
-    .join("");
+    .join('');
 }
 
 function renderTable(filteredGrades) {
@@ -716,7 +790,7 @@ function renderTable(filteredGrades) {
         const origIdx = item.__originalIndex;
         const badgesHtml = (item.badges || [])
           .map((b) => renderBadgeHtml(b, searchQuery))
-          .join("");
+          .join('');
 
         rows.push(`
           <tr class="hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors align-top">
@@ -804,35 +878,52 @@ function renderTable(filteredGrades) {
     }
   }
 
-  els.tableBody.innerHTML = rows.join("");
+  els.tableBody.innerHTML = rows.join('');
 }
 
 function renderApp() {
+  if (!hasInitialCollapsed && mindMapData.length > 0) {
+    hasInitialCollapsed = true;
+    mindMapData.forEach((grade) => {
+      (grade.categories || []).forEach((cat) => {
+        uiState.collapsedCategories[cat.id] = true;
+      });
+    });
+    saveUiState();
+  }
   renderGradeFilters();
   updateViewSwitcherUI();
 
   const filteredGrades = getFilteredData();
   const visibleItemsCount = filteredGrades.reduce(
-    (sum, g) => sum + (g.categories || []).reduce((cSum, c) => cSum + (c.items || []).length, 0),
+    (sum, g) =>
+      sum +
+      (g.categories || []).reduce(
+        (cSum, c) => cSum + (c.items || []).length,
+        0
+      ),
     0
   );
 
   els.totalItemsBadge.textContent = `${visibleItemsCount} بنود`;
 
   const isEmpty = visibleItemsCount === 0 && filteredGrades.length === 0;
-  els.emptyState.classList.toggle("hidden", !isEmpty);
-  els.rootBanner.classList.toggle("hidden", isEmpty || uiState.viewMode === "table");
+  els.emptyState.classList.toggle('hidden', !isEmpty);
+  els.rootBanner.classList.toggle(
+    'hidden',
+    isEmpty || uiState.viewMode === 'table'
+  );
 
   if (isEmpty) {
-    els.mindmapContainer.classList.add("hidden");
-    els.tableContainer.classList.add("hidden");
-  } else if (uiState.viewMode === "mindmap") {
-    els.mindmapContainer.classList.remove("hidden");
-    els.tableContainer.classList.add("hidden");
+    els.mindmapContainer.classList.add('hidden');
+    els.tableContainer.classList.add('hidden');
+  } else if (uiState.viewMode === 'mindmap') {
+    els.mindmapContainer.classList.remove('hidden');
+    els.tableContainer.classList.add('hidden');
     renderMindMap(filteredGrades);
   } else {
-    els.mindmapContainer.classList.add("hidden");
-    els.tableContainer.classList.remove("hidden");
+    els.mindmapContainer.classList.add('hidden');
+    els.tableContainer.classList.remove('hidden');
     renderTable(filteredGrades);
   }
 
@@ -842,12 +933,17 @@ function renderApp() {
 // ==================== FIRESTORE CLOUD SYNC ====================
 function isPlaceholderConfig(cfg) {
   if (!cfg) return true;
-  const apiKey = String(cfg.apiKey || "").trim();
-  const projectId = String(cfg.projectId || "").trim();
-  return !apiKey || apiKey === "YOUR_API_KEY" || !projectId || projectId === "YOUR_PROJECT_ID";
+  const apiKey = String(cfg.apiKey || '').trim();
+  const projectId = String(cfg.projectId || '').trim();
+  return (
+    !apiKey ||
+    apiKey === 'YOUR_API_KEY' ||
+    !projectId ||
+    projectId === 'YOUR_PROJECT_ID'
+  );
 }
 
-async function saveData(successMessage = "تم الحفظ والمزامنة") {
+async function saveData(successMessage = 'تم الحفظ والمزامنة') {
   const now = new Date();
   els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
 
@@ -858,23 +954,23 @@ async function saveData(successMessage = "تم الحفظ والمزامنة") {
   }
 
   try {
-    setSyncStatus("syncing", "جاري المزامنة...");
+    setSyncStatus('syncing', 'جاري المزامنة...');
     await setDoc(scheduleDocRef, {
       grades: mindMapData,
       updatedAt: serverTimestamp(),
-      version: 1
+      version: 1,
     });
-    setSyncStatus("connected", `متصل بالسحابة • ${formatArabicTime(now)}`);
+    setSyncStatus('connected', `متصل بالسحابة • ${formatArabicTime(now)}`);
     showToast(successMessage);
   } catch (err) {
-    console.error("Firestore save error:", err);
-    setSyncStatus("error", "خطأ في الحفظ السحابي");
+    console.error('Firestore save error:', err);
+    setSyncStatus('error', 'خطأ في الحفظ السحابي');
     showStatusAlert(
-      "error",
-      "تعذر حفظ التعديلات على Firestore",
-      "تأكد من إعدادات Firestore Security Rules (الملف firestore.rules) ومن اتصالك بالإنترنت."
+      'error',
+      'تعذر حفظ التعديلات على Firestore',
+      'تأكد من إعدادات Firestore Security Rules (الملف firestore.rules) ومن اتصالك بالإنترنت.'
     );
-    showToast("فشل الحفظ في السحابة");
+    showToast('فشل الحفظ في السحابة');
   }
 }
 
@@ -882,12 +978,12 @@ function initCloudDB() {
   if (isPlaceholderConfig(firebaseConfig)) {
     isCloudConfigured = false;
     mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
-    setSyncStatus("preview", "وضع المعاينة (أضف مفاتيح Firebase)");
-    els.lastSavedLabel.textContent = "آخر تحديث: بيانات افتراضية محلية";
+    setSyncStatus('preview', 'وضع المعاينة (أضف مفاتيح Firebase)');
+    els.lastSavedLabel.textContent = 'آخر تحديث: بيانات افتراضية محلية';
     showStatusAlert(
-      "warning",
-      "وضع المعاينة المحلي نشط",
-      "يعمل التطبيق الآن بكامل مزاياه على البيانات الافتراضية. لتفعيل المزامنة السحابية الفورية بين جميع الأجهزة، أضف مفاتيح مشروعك في ملف config.js."
+      'warning',
+      'وضع المعاينة المحلي نشط',
+      'يعمل التطبيق الآن بكامل مزاياه على البيانات الافتراضية. لتفعيل المزامنة السحابية الفورية بين جميع الأجهزة، أضف مفاتيح مشروعك في ملف config.js.'
     );
     renderApp();
     return;
@@ -895,8 +991,8 @@ function initCloudDB() {
 
   try {
     isCloudConfigured = true;
-    els.loadingState.classList.remove("hidden");
-    setSyncStatus("syncing", "جاري الاتصال بالسحابة...");
+    els.loadingState.classList.remove('hidden');
+    setSyncStatus('syncing', 'جاري الاتصال بالسحابة...');
 
     const app = initializeApp(firebaseConfig);
     db = getFirestore(app);
@@ -905,30 +1001,34 @@ function initCloudDB() {
     onSnapshot(
       scheduleDocRef,
       async (snapshot) => {
-        els.loadingState.classList.add("hidden");
+        els.loadingState.classList.add('hidden');
 
         const data = snapshot.exists() ? snapshot.data() : null;
-        if (!snapshot.exists() || !Array.isArray(data?.grades) || data.grades.length === 0) {
+        if (
+          !snapshot.exists() ||
+          !Array.isArray(data?.grades) ||
+          data.grades.length === 0
+        ) {
           if (!isSeeding) {
             isSeeding = true;
             try {
-              setSyncStatus("syncing", "جاري تهيئة قاعدة البيانات...");
+              setSyncStatus('syncing', 'جاري تهيئة قاعدة البيانات...');
               const initialGrades = structuredClone(INITIAL_SCHEDULE_DATA);
               await setDoc(scheduleDocRef, {
                 grades: initialGrades,
                 updatedAt: serverTimestamp(),
-                version: 1
+                version: 1,
               });
               mindMapData = initialGrades;
               renderApp();
             } catch (seedErr) {
-              console.error("Auto-seeding error:", seedErr);
+              console.error('Auto-seeding error:', seedErr);
               mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
-              setSyncStatus("error", "تعذر تهيئة Firestore");
+              setSyncStatus('error', 'تعذر تهيئة Firestore');
               showStatusAlert(
-                "error",
-                "تعذر الكتابة إلى Firestore",
-                "تحقق من قواعد الأمان (firestore.rules) في لوحة تحكم Firebase."
+                'error',
+                'تعذر الكتابة إلى Firestore',
+                'تحقق من قواعد الأمان (firestore.rules) في لوحة تحكم Firebase.'
               );
               renderApp();
             } finally {
@@ -940,48 +1040,53 @@ function initCloudDB() {
 
         mindMapData = data.grades;
         const updatedDate =
-          data.updatedAt && typeof data.updatedAt.toDate === "function"
+          data.updatedAt && typeof data.updatedAt.toDate === 'function'
             ? data.updatedAt.toDate()
             : new Date();
         els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(updatedDate)}`;
-        setSyncStatus("connected", `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`);
+        setSyncStatus(
+          'connected',
+          `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`
+        );
 
         // Pulse sync badge briefly on real-time updates
-        els.dbSyncBadge.classList.add("ring-2", "ring-emerald-400/50");
+        els.dbSyncBadge.classList.add('ring-2', 'ring-emerald-400/50');
         setTimeout(() => {
-          els.dbSyncBadge.classList.remove("ring-2", "ring-emerald-400/50");
+          els.dbSyncBadge.classList.remove('ring-2', 'ring-emerald-400/50');
         }, 700);
 
         renderApp();
       },
       (error) => {
-        console.error("Firestore onSnapshot error:", error);
-        els.loadingState.classList.add("hidden");
+        console.error('Firestore onSnapshot error:', error);
+        els.loadingState.classList.add('hidden');
         if (mindMapData.length === 0) {
           mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
         }
-        setSyncStatus("error", "تعذر الاتصال بالسحابة");
-        const isPermission = error?.code === "permission-denied";
+        setSyncStatus('error', 'تعذر الاتصال بالسحابة');
+        const isPermission = error?.code === 'permission-denied';
         showStatusAlert(
-          "error",
-          isPermission ? "تم رفض الوصول بواسطة Firestore Security Rules" : "خطأ في الاتصال بـ Firestore",
+          'error',
           isPermission
-            ? "تحقق من نشر قواعد firestore.rules في مشروع Firebase الخاص بك للسماح بالقراءة والكتابة على schedules/main_schedule."
-            : "تم عرض البيانات الافتراضية مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت."
+            ? 'تم رفض الوصول بواسطة Firestore Security Rules'
+            : 'خطأ في الاتصال بـ Firestore',
+          isPermission
+            ? 'تحقق من نشر قواعد firestore.rules في مشروع Firebase الخاص بك للسماح بالقراءة والكتابة على schedules/main_schedule.'
+            : 'تم عرض البيانات الافتراضية مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
         );
         renderApp();
       }
     );
   } catch (initErr) {
-    console.error("Firebase init error:", initErr);
-    els.loadingState.classList.add("hidden");
+    console.error('Firebase init error:', initErr);
+    els.loadingState.classList.add('hidden');
     isCloudConfigured = false;
     mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
-    setSyncStatus("error", "خطأ في تهيئة Firebase");
+    setSyncStatus('error', 'خطأ في تهيئة Firebase');
     showStatusAlert(
-      "error",
-      "إعدادات Firebase غير صالحة",
-      "تأكد من صحة القيم في ملف config.js."
+      'error',
+      'إعدادات Firebase غير صالحة',
+      'تأكد من صحة القيم في ملف config.js.'
     );
     renderApp();
   }
@@ -998,11 +1103,11 @@ function findCategory(grade, categoryId) {
 
 // ==================== MODAL CONTROLLERS ====================
 function closeAllModals() {
-  els.detailModal.classList.add("hidden");
-  els.formModal.classList.add("hidden");
-  els.categoryModal.classList.add("hidden");
-  els.gradeModal.classList.add("hidden");
-  els.confirmModal.classList.add("hidden");
+  els.detailModal.classList.add('hidden');
+  els.formModal.classList.add('hidden');
+  els.categoryModal.classList.add('hidden');
+  els.gradeModal.classList.add('hidden');
+  els.confirmModal.classList.add('hidden');
 }
 
 function openDetailModal(gradeId, categoryId, itemIndex) {
@@ -1016,12 +1121,14 @@ function openDetailModal(gradeId, categoryId, itemIndex) {
 
   els.detailGradeBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${theme.badge}`;
   els.detailGradeBadge.textContent = grade.shortTitle || grade.title;
-  els.detailCategoryBadge.innerHTML = `<i data-lucide="${escapeHtml(cat.icon || "folder")}" class="w-3.5 h-3.5"></i><span>${escapeHtml(cat.title)}</span>`;
+  els.detailCategoryBadge.innerHTML = `<i data-lucide="${escapeHtml(cat.icon || 'folder')}" class="w-3.5 h-3.5"></i><span>${escapeHtml(cat.title)}</span>`;
   els.detailTitle.textContent = item.title;
   els.detailBody.textContent = item.details;
-  els.detailBadges.innerHTML = (item.badges || []).map((b) => renderBadgeHtml(b)).join("");
+  els.detailBadges.innerHTML = (item.badges || [])
+    .map((b) => renderBadgeHtml(b))
+    .join('');
 
-  els.detailModal.classList.remove("hidden");
+  els.detailModal.classList.remove('hidden');
   refreshIcons();
 }
 
@@ -1032,20 +1139,20 @@ function populateCategoryOptions(gradeId, selectedCategoryId = null) {
     .map(
       (c) =>
         `<option value="${escapeHtml(c.id)}" ${
-          c.id === selectedCategoryId ? "selected" : ""
+          c.id === selectedCategoryId ? 'selected' : ''
         }>${escapeHtml(c.title)}</option>`
     )
-    .join("");
+    .join('');
 }
 
-function addBadgeInputRow(text = "", type = "info") {
-  const row = document.createElement("div");
-  row.className = "flex items-center gap-2";
+function addBadgeInputRow(text = '', type = 'info') {
+  const row = document.createElement('div');
+  row.className = 'flex items-center gap-2';
 
   const optionsHtml = BADGE_TYPE_LABELS.map(
     (opt) =>
-      `<option value="${opt.value}" ${opt.value === type ? "selected" : ""}>${opt.label}</option>`
-  ).join("");
+      `<option value="${opt.value}" ${opt.value === type ? 'selected' : ''}>${opt.label}</option>`
+  ).join('');
 
   row.innerHTML = `
     <input
@@ -1066,7 +1173,7 @@ function addBadgeInputRow(text = "", type = "info") {
     </button>
   `;
 
-  row.querySelector(".remove-badge-btn").addEventListener("click", () => {
+  row.querySelector('.remove-badge-btn').addEventListener('click', () => {
     row.remove();
   });
 
@@ -1074,50 +1181,63 @@ function addBadgeInputRow(text = "", type = "info") {
   refreshIcons();
 }
 
-function openFormModal({ mode = "add", gradeId = null, categoryId = null, itemIndex = null } = {}) {
+function openFormModal({
+  mode = 'add',
+  gradeId = null,
+  categoryId = null,
+  itemIndex = null,
+} = {}) {
   if (mindMapData.length === 0) return;
 
   const defaultGradeId =
-    gradeId || (uiState.selectedGrade !== "all" ? uiState.selectedGrade : mindMapData[0].id);
+    gradeId ||
+    (uiState.selectedGrade !== 'all'
+      ? uiState.selectedGrade
+      : mindMapData[0].id);
 
   els.formGradeSelect.innerHTML = mindMapData
     .map(
       (g) =>
         `<option value="${escapeHtml(g.id)}" ${
-          g.id === defaultGradeId ? "selected" : ""
+          g.id === defaultGradeId ? 'selected' : ''
         }>${escapeHtml(g.title)}</option>`
     )
-    .join("");
+    .join('');
 
-  els.badgesInputsContainer.innerHTML = "";
+  els.badgesInputsContainer.innerHTML = '';
 
-  if (mode === "edit" && gradeId !== null && categoryId !== null && itemIndex !== null) {
+  if (
+    mode === 'edit' &&
+    gradeId !== null &&
+    categoryId !== null &&
+    itemIndex !== null
+  ) {
     const grade = findGrade(gradeId);
     const cat = findCategory(grade, categoryId);
     const item = cat?.items?.[itemIndex];
     if (!item) return;
 
     editingTarget = { gradeId, categoryId, itemIndex };
-    els.formModalTitleText.textContent = "تعديل البند";
+    els.formModalTitleText.textContent = 'تعديل البند';
     populateCategoryOptions(gradeId, categoryId);
-    els.formItemTitle.value = item.title || "";
-    els.formItemDetails.value = item.details || "";
+    els.formItemTitle.value = item.title || '';
+    els.formItemDetails.value = item.details || '';
 
     if (item.badges && item.badges.length > 0) {
       item.badges.forEach((b) => addBadgeInputRow(b.text, b.type));
     } else {
-      addBadgeInputRow("", "info");
+      addBadgeInputRow('', 'info');
     }
   } else {
     editingTarget = null;
-    els.formModalTitleText.textContent = "إضافة بند جديد";
+    els.formModalTitleText.textContent = 'إضافة بند جديد';
     populateCategoryOptions(defaultGradeId, categoryId);
-    els.formItemTitle.value = "";
-    els.formItemDetails.value = "";
-    addBadgeInputRow("", "success");
+    els.formItemTitle.value = '';
+    els.formItemDetails.value = '';
+    addBadgeInputRow('', 'success');
   }
 
-  els.formModal.classList.remove("hidden");
+  els.formModal.classList.remove('hidden');
   setTimeout(() => els.formItemTitle.focus(), 50);
 }
 
@@ -1127,8 +1247,8 @@ function openEditCategoryModal(gradeId, categoryId) {
   if (!cat) return;
 
   editingCategoryTarget = { gradeId, categoryId };
-  els.categoryTitleInput.value = cat.title || "";
-  els.categoryModal.classList.remove("hidden");
+  els.categoryTitleInput.value = cat.title || '';
+  els.categoryModal.classList.remove('hidden');
   setTimeout(() => els.categoryTitleInput.focus(), 50);
 }
 
@@ -1137,18 +1257,18 @@ function openEditGradeModal(gradeId) {
   if (!grade) return;
 
   editingGradeId = gradeId;
-  els.gradeTitleInput.value = grade.title || "";
-  els.gradeShortTitleInput.value = grade.shortTitle || "";
-  els.gradeModal.classList.remove("hidden");
+  els.gradeTitleInput.value = grade.title || '';
+  els.gradeShortTitleInput.value = grade.shortTitle || '';
+  els.gradeModal.classList.remove('hidden');
   setTimeout(() => els.gradeTitleInput.focus(), 50);
 }
 
-function openConfirmModal({ title, message, actionText = "تأكيد", onConfirm }) {
+function openConfirmModal({ title, message, actionText = 'تأكيد', onConfirm }) {
   els.confirmTitle.textContent = title;
   els.confirmMessage.textContent = message;
   els.confirmActionBtn.textContent = actionText;
   confirmCallback = onConfirm;
-  els.confirmModal.classList.remove("hidden");
+  els.confirmModal.classList.remove('hidden');
   refreshIcons();
 }
 
@@ -1160,19 +1280,20 @@ function deleteItem(gradeId, categoryId, itemIndex) {
   if (!item) return;
 
   openConfirmModal({
-    title: "حذف البند",
+    title: 'حذف البند',
     message: `هل أنت متأكد من حذف "${item.title}"؟ سيتم تطبيق الحذف على جميع الأجهزة المتصلة.`,
-    actionText: "حذف",
+    actionText: 'حذف',
     onConfirm: async () => {
       cat.items.splice(itemIndex, 1);
-      els.detailModal.classList.add("hidden");
-      await saveData("تم حذف البند بنجاح");
-    }
+      els.detailModal.classList.add('hidden');
+      await saveData('تم حذف البند بنجاح');
+    },
   });
 }
 
 function toggleCategory(categoryId) {
-  uiState.collapsedCategories[categoryId] = !uiState.collapsedCategories[categoryId];
+  uiState.collapsedCategories[categoryId] =
+    !uiState.collapsedCategories[categoryId];
   saveUiState();
   renderApp();
 }
@@ -1195,7 +1316,7 @@ function collapseAllCategories() {
 
 function buildPlainTextSummary() {
   const filtered = getFilteredData();
-  const lines = ["📚 جدول الصفوف الدراسية", "========================", ""];
+  const lines = ['📚 جدول الصفوف الدراسية', '========================', ''];
 
   for (const grade of filtered) {
     lines.push(`🔷 ${grade.title}`);
@@ -1203,39 +1324,43 @@ function buildPlainTextSummary() {
       if (!cat.items || cat.items.length === 0) continue;
       lines.push(`  📂 ${cat.title}:`);
       for (const item of cat.items) {
-        const badgeTexts = (item.badges || []).map((b) => b.text).filter(Boolean);
-        const badgesSuffix = badgeTexts.length ? ` [${badgeTexts.join(" | ")}]` : "";
+        const badgeTexts = (item.badges || [])
+          .map((b) => b.text)
+          .filter(Boolean);
+        const badgesSuffix = badgeTexts.length
+          ? ` [${badgeTexts.join(' | ')}]`
+          : '';
         lines.push(`   • ${item.title}${badgesSuffix}`);
         if (item.details) {
           const indented = item.details
-            .split("\n")
+            .split('\n')
             .map((l) => `     ${l}`)
-            .join("\n");
+            .join('\n');
           lines.push(indented);
         }
       }
-      lines.push("");
+      lines.push('');
     }
   }
 
-  return lines.join("\n").trim();
+  return lines.join('\n').trim();
 }
 
 async function copySummaryToClipboard() {
   const text = buildPlainTextSummary();
   try {
     await navigator.clipboard.writeText(text);
-    showToast("تم نسخ ملخص الجدول نصياً إلى الحافظة");
+    showToast('تم نسخ ملخص الجدول نصياً إلى الحافظة');
   } catch {
-    const ta = document.createElement("textarea");
+    const ta = document.createElement('textarea');
     ta.value = text;
-    ta.style.position = "fixed";
-    ta.style.opacity = "0";
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
     document.body.appendChild(ta);
     ta.select();
-    document.execCommand("copy");
+    document.execCommand('copy');
     document.body.removeChild(ta);
-    showToast("تم نسخ ملخص الجدول نصياً إلى الحافظة");
+    showToast('تم نسخ ملخص الجدول نصياً إلى الحافظة');
   }
 }
 
@@ -1243,9 +1368,9 @@ async function copySummaryToClipboard() {
 window.toggleCategory = toggleCategory;
 window.openItemModal = openDetailModal;
 window.openEditModal = (gradeId, categoryId, itemIndex) =>
-  openFormModal({ mode: "edit", gradeId, categoryId, itemIndex });
+  openFormModal({ mode: 'edit', gradeId, categoryId, itemIndex });
 window.openAddForCategory = (gradeId, categoryId) =>
-  openFormModal({ mode: "add", gradeId, categoryId });
+  openFormModal({ mode: 'add', gradeId, categoryId });
 window.deleteItem = deleteItem;
 window.openEditCategoryModal = openEditCategoryModal;
 window.openEditGradeModal = openEditGradeModal;
@@ -1253,104 +1378,122 @@ window.openEditGradeModal = openEditGradeModal;
 // ==================== EVENT LISTENERS ====================
 function bindEvents() {
   // Theme toggles
-  els.mobileThemeBtn.addEventListener("click", toggleTheme);
-  els.desktopThemeBtn.addEventListener("click", toggleTheme);
+  els.mobileThemeBtn.addEventListener('click', toggleTheme);
+  els.desktopThemeBtn.addEventListener('click', toggleTheme);
 
   // Add Item triggers
-  els.mobileAddBtn.addEventListener("click", () => openFormModal({ mode: "add" }));
-  els.desktopAddBtn.addEventListener("click", () => openFormModal({ mode: "add" }));
+  els.mobileAddBtn.addEventListener('click', () =>
+    openFormModal({ mode: 'add' })
+  );
+  els.desktopAddBtn.addEventListener('click', () =>
+    openFormModal({ mode: 'add' })
+  );
 
   // Search
-  els.searchInput.addEventListener("input", (e) => {
+  els.searchInput.addEventListener('input', (e) => {
     searchQuery = e.target.value;
-    els.clearSearch.classList.toggle("hidden", !searchQuery.length);
+    els.clearSearch.classList.toggle('hidden', !searchQuery.length);
     renderApp();
   });
 
-  els.clearSearch.addEventListener("click", () => {
-    searchQuery = "";
-    els.searchInput.value = "";
-    els.clearSearch.classList.add("hidden");
+  els.clearSearch.addEventListener('click', () => {
+    searchQuery = '';
+    els.searchInput.value = '';
+    els.clearSearch.classList.add('hidden');
     renderApp();
     els.searchInput.focus();
   });
 
-  els.resetAllBtn.addEventListener("click", () => {
-    searchQuery = "";
-    els.searchInput.value = "";
-    els.clearSearch.classList.add("hidden");
-    uiState.selectedGrade = "all";
+  els.resetAllBtn.addEventListener('click', () => {
+    searchQuery = '';
+    els.searchInput.value = '';
+    els.clearSearch.classList.add('hidden');
+    uiState.selectedGrade = 'all';
     saveUiState();
     renderApp();
   });
 
   // View Switcher
-  els.viewMindmapBtn.addEventListener("click", () => {
-    uiState.viewMode = "mindmap";
+  els.viewMindmapBtn.addEventListener('click', () => {
+    uiState.viewMode = 'mindmap';
     saveUiState();
     renderApp();
   });
 
-  els.viewTableBtn.addEventListener("click", () => {
-    uiState.viewMode = "table";
+  els.viewTableBtn.addEventListener('click', () => {
+    uiState.viewMode = 'table';
     saveUiState();
     renderApp();
   });
 
   // Mindmap expand/collapse
-  els.expandAllBtn.addEventListener("click", expandAllCategories);
-  els.collapseAllBtn.addEventListener("click", collapseAllCategories);
+  els.expandAllBtn.addEventListener('click', expandAllCategories);
+  els.collapseAllBtn.addEventListener('click', collapseAllCategories);
 
   // Dismiss status alert
-  els.dismissAlertBtn.addEventListener("click", () => {
-    els.statusAlert.classList.add("hidden");
+  els.dismissAlertBtn.addEventListener('click', () => {
+    els.statusAlert.classList.add('hidden');
   });
 
   // Footer buttons
-  els.copySummaryBtn.addEventListener("click", copySummaryToClipboard);
-  els.resetDbBtn.addEventListener("click", () => {
+  els.copySummaryBtn.addEventListener('click', copySummaryToClipboard);
+  els.resetDbBtn.addEventListener('click', () => {
     openConfirmModal({
-      title: "استعادة البيانات الأصلية",
+      title: 'استعادة البيانات الأصلية',
       message:
-        "سيتم استبدال جميع البيانات الحالية بالبيانات الافتراضية الأساسية ومزامنتها مع السحابة. هل تريد المتابعة؟",
-      actionText: "استعادة البيانات",
+        'سيتم استبدال جميع البيانات الحالية بالبيانات الافتراضية الأساسية ومزامنتها مع السحابة. هل تريد المتابعة؟',
+      actionText: 'استعادة البيانات',
       onConfirm: async () => {
         mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
-        uiState.selectedGrade = "all";
+        uiState.selectedGrade = 'all';
         uiState.collapsedCategories = {};
         saveUiState();
-        await saveData("تمت استعادة البيانات الأصلية بنجاح");
-      }
+        await saveData('تمت استعادة البيانات الأصلية بنجاح');
+      },
     });
   });
 
   // Detail Modal
-  els.closeDetailX.addEventListener("click", () => els.detailModal.classList.add("hidden"));
-  els.closeDetailBtn.addEventListener("click", () => els.detailModal.classList.add("hidden"));
-  els.detailEditBtn.addEventListener("click", () => {
+  els.closeDetailX.addEventListener('click', () =>
+    els.detailModal.classList.add('hidden')
+  );
+  els.closeDetailBtn.addEventListener('click', () =>
+    els.detailModal.classList.add('hidden')
+  );
+  els.detailEditBtn.addEventListener('click', () => {
     if (!detailTarget) return;
-    els.detailModal.classList.add("hidden");
+    els.detailModal.classList.add('hidden');
     openFormModal({
-      mode: "edit",
+      mode: 'edit',
       gradeId: detailTarget.gradeId,
       categoryId: detailTarget.categoryId,
-      itemIndex: detailTarget.itemIndex
+      itemIndex: detailTarget.itemIndex,
     });
   });
-  els.detailDeleteBtn.addEventListener("click", () => {
+  els.detailDeleteBtn.addEventListener('click', () => {
     if (!detailTarget) return;
-    deleteItem(detailTarget.gradeId, detailTarget.categoryId, detailTarget.itemIndex);
+    deleteItem(
+      detailTarget.gradeId,
+      detailTarget.categoryId,
+      detailTarget.itemIndex
+    );
   });
 
   // Form Modal
-  els.formGradeSelect.addEventListener("change", (e) => {
+  els.formGradeSelect.addEventListener('change', (e) => {
     populateCategoryOptions(e.target.value);
   });
-  els.addBadgeFieldBtn.addEventListener("click", () => addBadgeInputRow("", "info"));
-  els.closeFormX.addEventListener("click", () => els.formModal.classList.add("hidden"));
-  els.cancelFormBtn.addEventListener("click", () => els.formModal.classList.add("hidden"));
+  els.addBadgeFieldBtn.addEventListener('click', () =>
+    addBadgeInputRow('', 'info')
+  );
+  els.closeFormX.addEventListener('click', () =>
+    els.formModal.classList.add('hidden')
+  );
+  els.cancelFormBtn.addEventListener('click', () =>
+    els.formModal.classList.add('hidden')
+  );
 
-  els.itemForm.addEventListener("submit", async (e) => {
+  els.itemForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     const targetGradeId = els.formGradeSelect.value;
     const targetCategoryId = els.formCategorySelect.value;
@@ -1360,11 +1503,14 @@ function bindEvents() {
     if (!title || !details) return;
 
     const badges = [];
-    els.badgesInputsContainer.querySelectorAll(":scope > div").forEach((row) => {
-      const text = row.querySelector(".badge-text-input")?.value.trim();
-      const type = row.querySelector(".badge-type-select")?.value || "neutral";
-      if (text) badges.push({ text, type });
-    });
+    els.badgesInputsContainer
+      .querySelectorAll(':scope > div')
+      .forEach((row) => {
+        const text = row.querySelector('.badge-text-input')?.value.trim();
+        const type =
+          row.querySelector('.badge-type-select')?.value || 'neutral';
+        if (text) badges.push({ text, type });
+      });
 
     const newItem = { title, details, badges };
     const destGrade = findGrade(targetGradeId);
@@ -1373,7 +1519,11 @@ function bindEvents() {
     if (!Array.isArray(destCat.items)) destCat.items = [];
 
     if (editingTarget) {
-      const { gradeId: oldGradeId, categoryId: oldCatId, itemIndex } = editingTarget;
+      const {
+        gradeId: oldGradeId,
+        categoryId: oldCatId,
+        itemIndex,
+      } = editingTarget;
       if (oldGradeId === targetGradeId && oldCatId === targetCategoryId) {
         destCat.items[itemIndex] = newItem;
       } else {
@@ -1384,22 +1534,26 @@ function bindEvents() {
         }
         destCat.items.push(newItem);
       }
-      els.formModal.classList.add("hidden");
-      await saveData("تم تحديث البند بنجاح");
+      els.formModal.classList.add('hidden');
+      await saveData('تم تحديث البند بنجاح');
     } else {
       destCat.items.unshift(newItem);
       // Ensure category is expanded when adding
       delete uiState.collapsedCategories[targetCategoryId];
       saveUiState();
-      els.formModal.classList.add("hidden");
-      await saveData("تمت إضافة البند بنجاح");
+      els.formModal.classList.add('hidden');
+      await saveData('تمت إضافة البند بنجاح');
     }
   });
 
   // Category Modal
-  els.closeCategoryX.addEventListener("click", () => els.categoryModal.classList.add("hidden"));
-  els.cancelCategoryBtn.addEventListener("click", () => els.categoryModal.classList.add("hidden"));
-  els.categoryForm.addEventListener("submit", async (e) => {
+  els.closeCategoryX.addEventListener('click', () =>
+    els.categoryModal.classList.add('hidden')
+  );
+  els.cancelCategoryBtn.addEventListener('click', () =>
+    els.categoryModal.classList.add('hidden')
+  );
+  els.categoryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!editingCategoryTarget) return;
     const newTitle = els.categoryTitleInput.value.trim();
@@ -1410,14 +1564,18 @@ function bindEvents() {
     if (!cat) return;
 
     cat.title = newTitle;
-    els.categoryModal.classList.add("hidden");
-    await saveData("تم تحديث اسم القسم");
+    els.categoryModal.classList.add('hidden');
+    await saveData('تم تحديث اسم القسم');
   });
 
   // Grade Modal
-  els.closeGradeX.addEventListener("click", () => els.gradeModal.classList.add("hidden"));
-  els.cancelGradeBtn.addEventListener("click", () => els.gradeModal.classList.add("hidden"));
-  els.gradeForm.addEventListener("submit", async (e) => {
+  els.closeGradeX.addEventListener('click', () =>
+    els.gradeModal.classList.add('hidden')
+  );
+  els.cancelGradeBtn.addEventListener('click', () =>
+    els.gradeModal.classList.add('hidden')
+  );
+  els.gradeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!editingGradeId) return;
     const newTitle = els.gradeTitleInput.value.trim();
@@ -1429,18 +1587,18 @@ function bindEvents() {
 
     grade.title = newTitle;
     grade.shortTitle = newShortTitle;
-    els.gradeModal.classList.add("hidden");
-    await saveData("تم تحديث بيانات الصف");
+    els.gradeModal.classList.add('hidden');
+    await saveData('تم تحديث بيانات الصف');
   });
 
   // Confirm Modal
-  els.confirmCancelBtn.addEventListener("click", () => {
+  els.confirmCancelBtn.addEventListener('click', () => {
     confirmCallback = null;
-    els.confirmModal.classList.add("hidden");
+    els.confirmModal.classList.add('hidden');
   });
-  els.confirmActionBtn.addEventListener("click", async () => {
-    els.confirmModal.classList.add("hidden");
-    if (typeof confirmCallback === "function") {
+  els.confirmActionBtn.addEventListener('click', async () => {
+    els.confirmModal.classList.add('hidden');
+    if (typeof confirmCallback === 'function') {
       const fn = confirmCallback;
       confirmCallback = null;
       await fn();
@@ -1448,16 +1606,20 @@ function bindEvents() {
   });
 
   // Backdrop click and Escape key to close modals
-  [els.detailModal, els.formModal, els.categoryModal, els.gradeModal, els.confirmModal].forEach(
-    (modal) => {
-      modal.addEventListener("click", (e) => {
-        if (e.target === modal) modal.classList.add("hidden");
-      });
-    }
-  );
+  [
+    els.detailModal,
+    els.formModal,
+    els.categoryModal,
+    els.gradeModal,
+    els.confirmModal,
+  ].forEach((modal) => {
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.add('hidden');
+    });
+  });
 
-  document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape") {
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
       closeAllModals();
     }
   });
