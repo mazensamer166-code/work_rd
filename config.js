@@ -1,10 +1,11 @@
 export const firebaseConfig = {
-  apiKey: "YOUR_API_KEY",
-  authDomain: "YOUR_PROJECT_ID.firebaseapp.com",
-  projectId: "YOUR_PROJECT_ID",
-  storageBucket: "YOUR_PROJECT_ID.appspot.com",
-  messagingSenderId: "YOUR_MESSAGING_SENDER_ID",
-  appId: "YOUR_APP_ID"
+  apiKey: "AIzaSyBfoqxtExLvV6HfMrsECV8MqgYD-f0xiyE",
+  authDomain: "work-rd-7cb2b.firebaseapp.com",
+  projectId: "work-rd-7cb2b",
+  storageBucket: "work-rd-7cb2b.firebasestorage.app",
+  messagingSenderId: "71476969715",
+  appId: "1:71476969715:web:f6f7f149111ed0be49f786",
+  measurementId: "G-FZ5HRRS1V2"
 };
 
 export const DB_CONFIG = {
