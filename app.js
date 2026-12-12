@@ -11,6 +11,7 @@ import { INITIAL_SCHEDULE_DATA } from './seed-data.js';
 
 // ==================== CONSTANTS & THEMES ====================
 const UI_STORAGE_KEY = 'study_schedule_ui_state_v1';
+const DATA_STORAGE_KEY = 'study_schedule_data_v1';
 
 const GRADE_THEMES = {
   emerald: {
@@ -119,7 +120,6 @@ function loadUiState() {
     window.matchMedia('(prefers-color-scheme: dark)').matches;
   const fallback = {
     selectedGrade: 'all',
-    viewMode: 'mindmap',
     collapsedCategories: {},
     isDark: prefersDark,
   };
@@ -129,7 +129,6 @@ function loadUiState() {
     const parsed = JSON.parse(raw);
     return {
       selectedGrade: parsed.selectedGrade || 'all',
-      viewMode: parsed.viewMode === 'table' ? 'table' : 'mindmap',
       collapsedCategories:
         parsed.collapsedCategories &&
         typeof parsed.collapsedCategories === 'object'
@@ -152,11 +151,41 @@ function saveUiState() {
   }
 }
 
+function saveDataToLocalStorage(grades) {
+  try {
+    localStorage.setItem(
+      DATA_STORAGE_KEY,
+      JSON.stringify({
+        grades,
+        updatedAt: new Date().toISOString(),
+      })
+    );
+  } catch {
+    // Ignore storage quota or private-browsing errors
+  }
+}
+
+function loadDataFromLocalStorage() {
+  try {
+    const raw = localStorage.getItem(DATA_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed?.grades) && parsed.grades.length > 0) {
+      return parsed.grades;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
 // ==================== DOM ELEMENTS ====================
 const els = {
   dbSyncBadge: document.getElementById('dbSyncBadge'),
   dbSyncDot: document.getElementById('dbSyncDot'),
   dbSyncText: document.getElementById('dbSyncText'),
+  mobileAddCategoryBtn: document.getElementById('mobileAddCategoryBtn'),
+  desktopAddCategoryBtn: document.getElementById('desktopAddCategoryBtn'),
   mobileAddBtn: document.getElementById('mobileAddBtn'),
   desktopAddBtn: document.getElementById('desktopAddBtn'),
   mobileThemeBtn: document.getElementById('mobileThemeBtn'),
@@ -164,7 +193,6 @@ const els = {
   searchInput: document.getElementById('searchInput'),
   clearSearch: document.getElementById('clearSearch'),
   viewMindmapBtn: document.getElementById('viewMindmapBtn'),
-  viewTableBtn: document.getElementById('viewTableBtn'),
   mindmapControls: document.getElementById('mindmapControls'),
   expandAllBtn: document.getElementById('expandAllBtn'),
   collapseAllBtn: document.getElementById('collapseAllBtn'),
@@ -180,19 +208,17 @@ const els = {
   rootBanner: document.getElementById('rootBanner'),
   totalItemsBadge: document.getElementById('totalItemsBadge'),
   mindmapContainer: document.getElementById('mindmapContainer'),
-  tableContainer: document.getElementById('tableContainer'),
-  tableBody: document.getElementById('tableBody'),
   emptyState: document.getElementById('emptyState'),
   resetAllBtn: document.getElementById('resetAllBtn'),
 
   lastSavedLabel: document.getElementById('lastSavedLabel'),
   copySummaryBtn: document.getElementById('copySummaryBtn'),
-  resetDbBtn: document.getElementById('resetDbBtn'),
 
   // Detail Modal
   detailModal: document.getElementById('detailModal'),
   detailGradeBadge: document.getElementById('detailGradeBadge'),
   detailCategoryBadge: document.getElementById('detailCategoryBadge'),
+  detailPinnedBadge: document.getElementById('detailPinnedBadge'),
   detailTitle: document.getElementById('detailTitle'),
   detailBody: document.getElementById('detailBody'),
   detailBadges: document.getElementById('detailBadges'),
@@ -207,17 +233,31 @@ const els = {
   itemForm: document.getElementById('itemForm'),
   formGradeSelect: document.getElementById('formGradeSelect'),
   formCategorySelect: document.getElementById('formCategorySelect'),
+  formItemOrder: document.getElementById('formItemOrder'),
   formItemTitle: document.getElementById('formItemTitle'),
   formItemDetails: document.getElementById('formItemDetails'),
+  formItemPinned: document.getElementById('formItemPinned'),
   badgesInputsContainer: document.getElementById('badgesInputsContainer'),
   addBadgeFieldBtn: document.getElementById('addBadgeFieldBtn'),
   closeFormX: document.getElementById('closeFormX'),
   cancelFormBtn: document.getElementById('cancelFormBtn'),
 
-  // Edit Category Modal
+  // Add/Edit Category Modal
   categoryModal: document.getElementById('categoryModal'),
+  categoryModalIcon: document.getElementById('categoryModalIcon'),
+  categoryModalTitleText: document.getElementById('categoryModalTitleText'),
   categoryForm: document.getElementById('categoryForm'),
+  categoryGradeSelect: document.getElementById('categoryGradeSelect'),
+  categoryIconSelect: document.getElementById('categoryIconSelect'),
+  categoryOrderSelect: document.getElementById('categoryOrderSelect'),
   categoryTitleInput: document.getElementById('categoryTitleInput'),
+  categoryDetailsInput: document.getElementById('categoryDetailsInput'),
+  categoryPinnedInput: document.getElementById('categoryPinnedInput'),
+  categoryBadgesInputsContainer: document.getElementById(
+    'categoryBadgesInputsContainer'
+  ),
+  addCategoryBadgeFieldBtn: document.getElementById('addCategoryBadgeFieldBtn'),
+  deleteCategoryBtn: document.getElementById('deleteCategoryBtn'),
   closeCategoryX: document.getElementById('closeCategoryX'),
   cancelCategoryBtn: document.getElementById('cancelCategoryBtn'),
 
@@ -484,24 +524,41 @@ function getFilteredData() {
             return { ...category, items: itemsWithIndex };
           }
 
-          const categoryMatches = normalizeArabic(category.title).includes(
+          const categoryMatches =
+            normalizeArabic(category.title || '').includes(normQuery) ||
+            normalizeArabic(
+              typeof category.details === 'string' ? category.details : ''
+            ).includes(normQuery) ||
+            (Array.isArray(category.badges) ? category.badges : []).some((b) =>
+              normalizeArabic(b?.text || '').includes(normQuery)
+            );
+          const gradeMatches = normalizeArabic(grade.title || '').includes(
             normQuery
           );
-          const gradeMatches = normalizeArabic(grade.title).includes(normQuery);
 
           const matchedItems = itemsWithIndex.filter((item) => {
             if (categoryMatches || gradeMatches) return true;
-            const inTitle = normalizeArabic(item.title).includes(normQuery);
-            const inDetails = normalizeArabic(item.details).includes(normQuery);
-            const inBadges = (item.badges || []).some((b) =>
-              normalizeArabic(b.text).includes(normQuery)
+            const inTitle = normalizeArabic(item.title || '').includes(
+              normQuery
             );
+            const inDetails = normalizeArabic(item.details || '').includes(
+              normQuery
+            );
+            const inBadges = (
+              Array.isArray(item.badges) ? item.badges : []
+            ).some((b) => normalizeArabic(b?.text || '').includes(normQuery));
             return inTitle || inDetails || inBadges;
           });
 
-          return { ...category, items: matchedItems };
+          return {
+            ...category,
+            items: matchedItems,
+            __categoryMatched: categoryMatches || gradeMatches,
+          };
         })
-        .filter((cat) => !normQuery || cat.items.length > 0);
+        .filter(
+          (cat) => !normQuery || cat.items.length > 0 || cat.__categoryMatched
+        );
 
       return { ...grade, categories: filteredCategories };
     })
@@ -587,23 +644,6 @@ function renderGradeFilters() {
   });
 }
 
-function updateViewSwitcherUI() {
-  const isMindmap = uiState.viewMode === 'mindmap';
-  const activeClasses =
-    'bg-white dark:bg-slate-900 text-indigo-600 dark:text-indigo-400 shadow-sm';
-  const inactiveClasses =
-    'text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white';
-
-  els.viewMindmapBtn.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition ${
-    isMindmap ? activeClasses : inactiveClasses
-  }`;
-  els.viewTableBtn.className = `inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition ${
-    !isMindmap ? activeClasses : inactiveClasses
-  }`;
-
-  els.mindmapControls.classList.toggle('hidden', !isMindmap);
-}
-
 function renderMindMap(filteredGrades) {
   const isSingle = filteredGrades.length === 1;
   els.mindmapContainer.className = isSingle
@@ -624,6 +664,13 @@ function renderMindMap(filteredGrades) {
         .map((cat) => {
           const isCollapsed =
             !hasSearch && Boolean(uiState.collapsedCategories[cat.id]);
+          const catDetailsText =
+            typeof cat.details === 'string' ? cat.details.trim() : '';
+          const catBadgesHtml = (Array.isArray(cat.badges) ? cat.badges : [])
+            .map((b) => renderBadgeHtml(b, searchQuery))
+            .join('');
+          const catHasMeta = Boolean(catDetailsText || catBadgesHtml);
+
           const itemsHtml = (cat.items || [])
             .map((item) => {
               const origIdx = item.__originalIndex;
@@ -634,15 +681,26 @@ function renderMindMap(filteredGrades) {
               return `
                 <div
                   onclick="window.openItemModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
-                  class="group relative mr-5 sm:mr-7 bg-white dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 ${theme.itemHover} rounded-xl p-3.5 shadow-sm hover:shadow-md transition-all cursor-pointer"
+                  class="group relative mr-5 sm:mr-7 bg-white dark:bg-slate-900/95 border ${
+                    item.pinned
+                      ? 'border-amber-300/90 dark:border-amber-700/80 ring-1 ring-amber-400/25'
+                      : 'border-slate-200 dark:border-slate-800'
+                  } ${theme.itemHover} rounded-xl p-3.5 shadow-sm hover:shadow-md transition-all cursor-pointer"
                 >
                   <!-- Horizontal branch connector -->
                   <span class="hidden sm:block absolute -right-5 top-5 w-5 h-0.5 bg-current ${theme.treeColor} opacity-25"></span>
 
                   <div class="flex items-start justify-between gap-2">
-                    <h4 class="font-extrabold text-sm sm:text-[15px] text-slate-900 dark:text-slate-100 leading-snug">
-                      ${highlightArabicText(item.title, searchQuery)}
-                    </h4>
+                    <div class="flex flex-wrap items-center gap-1.5 min-w-0">
+                      ${
+                        item.pinned
+                          ? `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0"><i data-lucide="pin" class="w-2.5 h-2.5"></i><span>مثبت</span></span>`
+                          : ''
+                      }
+                      <h4 class="font-extrabold text-sm sm:text-[15px] text-slate-900 dark:text-slate-100 leading-snug">
+                        ${highlightArabicText(item.title, searchQuery)}
+                      </h4>
+                    </div>
                     <div class="flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
                       <button
                         type="button"
@@ -678,7 +736,11 @@ function renderMindMap(filteredGrades) {
             .join('');
 
           return `
-            <div class="rounded-xl border border-slate-200/80 dark:border-slate-800 overflow-hidden bg-slate-50/50 dark:bg-slate-900/40">
+            <div class="rounded-xl border ${
+              cat.pinned
+                ? 'border-amber-300/90 dark:border-amber-700/80 ring-1 ring-amber-400/25'
+                : 'border-slate-200/80 dark:border-slate-800'
+            } overflow-hidden bg-slate-50/50 dark:bg-slate-900/40">
               <div
                 onclick="window.toggleCategory('${escapeHtml(cat.id)}')"
                 class="flex items-center justify-between gap-2 px-3.5 py-2.5 ${theme.catBg} cursor-pointer select-none transition"
@@ -690,12 +752,17 @@ function renderMindMap(filteredGrades) {
                   <h3 class="font-extrabold text-xs sm:text-sm text-slate-800 dark:text-slate-100 truncate">
                     ${highlightArabicText(cat.title, searchQuery)}
                   </h3>
-                  <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700">
+                  ${
+                    cat.pinned
+                      ? `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/70 dark:text-amber-300 border border-amber-200 dark:border-amber-800 shrink-0"><i data-lucide="pin" class="w-2.5 h-2.5"></i><span>مثبت</span></span>`
+                      : ''
+                  }
+                  <span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-white/80 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200/70 dark:border-slate-700 shrink-0">
                     ${(cat.items || []).length}
                   </span>
                 </div>
 
-                <div class="flex items-center gap-1 shrink-0">
+                <div class="flex items-center gap-0.5 sm:gap-1 shrink-0">
                   <button
                     type="button"
                     title="إضافة بند لهذا القسم"
@@ -706,11 +773,19 @@ function renderMindMap(filteredGrades) {
                   </button>
                   <button
                     type="button"
-                    title="تعديل اسم القسم"
+                    title="تعديل القسم"
                     onclick="event.stopPropagation(); window.openEditCategoryModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
-                    class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
+                    class="p-1.5 rounded-lg text-slate-500 hover:text-violet-600 dark:text-slate-400 dark:hover:text-violet-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
                   >
                     <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                  </button>
+                  <button
+                    type="button"
+                    title="حذف القسم"
+                    onclick="event.stopPropagation(); window.deleteCategory('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
+                    class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-950/60 transition"
+                  >
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
                   </button>
                   <span class="p-1 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
                     isCollapsed ? 'rotate-90' : 'rotate-0'
@@ -721,10 +796,29 @@ function renderMindMap(filteredGrades) {
               </div>
 
               ${
+                catHasMeta
+                  ? `
+                <div class="px-3.5 py-2.5 bg-white/80 dark:bg-slate-900/65 border-t border-slate-200/70 dark:border-slate-800 space-y-2">
+                  ${
+                    catDetailsText
+                      ? `<p class="text-xs sm:text-[13px] text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line">${highlightArabicText(cat.details, searchQuery)}</p>`
+                      : ''
+                  }
+                  ${
+                    catBadgesHtml
+                      ? `<div class="flex flex-wrap gap-1.5">${catBadgesHtml}</div>`
+                      : ''
+                  }
+                </div>
+              `
+                  : ''
+              }
+
+              ${
                 isCollapsed
                   ? ''
                   : `
-                <div class="node-enter tree-line-v ${theme.treeColor} py-3 pl-3 pr-1 space-y-2.5">
+                <div class="node-enter tree-line-v ${theme.treeColor} py-3 pl-3 pr-1 space-y-2.5 border-t border-slate-200/50 dark:border-slate-800/70">
                   ${
                     itemsHtml ||
                     `<p class="mr-6 text-xs text-slate-400 dark:text-slate-500 py-1">لا توجد بنود في هذا القسم حالياً.</p>`
@@ -761,6 +855,14 @@ function renderMindMap(filteredGrades) {
               </span>
               <button
                 type="button"
+                title="إضافة قسم جديد لهذا الصف"
+                onclick="window.openAddCategoryModal('${escapeHtml(grade.id)}')"
+                class="p-1.5 rounded-lg bg-white/15 hover:bg-white/30 text-white transition"
+              >
+                <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
+              </button>
+              <button
+                type="button"
                 title="تعديل بيانات الصف"
                 onclick="window.openEditGradeModal('${escapeHtml(grade.id)}')"
                 class="p-1.5 rounded-lg bg-white/10 hover:bg-white/25 text-white transition"
@@ -772,7 +874,10 @@ function renderMindMap(filteredGrades) {
 
           <!-- Categories -->
           <div class="p-3.5 sm:p-4 space-y-3">
-            ${categoriesHtml}
+            ${
+              categoriesHtml ||
+              `<div class="text-center py-6 text-xs text-slate-400 dark:text-slate-500">لا توجد أقسام في هذا الصف بعد. اضغط على أيقونة <span class="font-bold">إضافة قسم</span> لإضافة قسم جديد.</div>`
+            }
           </div>
         </article>
       `;
@@ -780,119 +885,19 @@ function renderMindMap(filteredGrades) {
     .join('');
 }
 
-function renderTable(filteredGrades) {
-  const rows = [];
-
-  for (const grade of filteredGrades) {
-    const theme = getTheme(grade.color);
-    for (const cat of grade.categories || []) {
-      for (const item of cat.items || []) {
-        const origIdx = item.__originalIndex;
-        const badgesHtml = (item.badges || [])
-          .map((b) => renderBadgeHtml(b, searchQuery))
-          .join('');
-
-        rows.push(`
-          <tr class="hover:bg-slate-50/90 dark:hover:bg-slate-800/50 transition-colors align-top">
-            <td class="py-3.5 px-4">
-              <div class="flex items-center gap-1.5">
-                <span class="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-extrabold border ${theme.badge}">
-                  ${highlightArabicText(grade.shortTitle || grade.title, searchQuery)}
-                </span>
-                <button
-                  type="button"
-                  title="تعديل الصف"
-                  onclick="window.openEditGradeModal('${escapeHtml(grade.id)}')"
-                  class="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                >
-                  <i data-lucide="pencil" class="w-3 h-3"></i>
-                </button>
-              </div>
-            </td>
-
-            <td class="py-3.5 px-4">
-              <div class="flex items-center gap-1.5 font-bold text-slate-700 dark:text-slate-200">
-                <span>${highlightArabicText(cat.title, searchQuery)}</span>
-                <button
-                  type="button"
-                  title="تعديل القسم"
-                  onclick="window.openEditCategoryModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
-                  class="p-1 rounded-md text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-slate-100 dark:hover:bg-slate-800 transition"
-                >
-                  <i data-lucide="edit-3" class="w-3 h-3"></i>
-                </button>
-              </div>
-            </td>
-
-            <td class="py-3.5 px-4">
-              <button
-                type="button"
-                onclick="window.openItemModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
-                class="text-right font-extrabold text-indigo-700 dark:text-indigo-400 hover:underline leading-snug"
-              >
-                ${highlightArabicText(item.title, searchQuery)}
-              </button>
-            </td>
-
-            <td class="py-3.5 px-4 text-slate-600 dark:text-slate-300 leading-relaxed whitespace-pre-line max-w-md">
-              ${highlightArabicText(item.details, searchQuery)}
-            </td>
-
-            <td class="py-3.5 px-4">
-              <div class="flex flex-wrap gap-1.5">
-                ${badgesHtml || '<span class="text-slate-400 text-xs">—</span>'}
-              </div>
-            </td>
-
-            <td class="py-3.5 px-3 text-center">
-              <div class="inline-flex items-center gap-1">
-                <button
-                  type="button"
-                  title="عرض التفاصيل"
-                  onclick="window.openItemModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
-                  class="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/50 transition"
-                >
-                  <i data-lucide="eye" class="w-4 h-4"></i>
-                </button>
-                <button
-                  type="button"
-                  title="تعديل"
-                  onclick="window.openEditModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
-                  class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/50 transition"
-                >
-                  <i data-lucide="pencil" class="w-4 h-4"></i>
-                </button>
-                <button
-                  type="button"
-                  title="حذف"
-                  onclick="window.deleteItem('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
-                  class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition"
-                >
-                  <i data-lucide="trash-2" class="w-4 h-4"></i>
-                </button>
-              </div>
-            </td>
-          </tr>
-        `);
-      }
-    }
-  }
-
-  els.tableBody.innerHTML = rows.join('');
-}
-
 function renderApp() {
   if (!hasInitialCollapsed && mindMapData.length > 0) {
     hasInitialCollapsed = true;
     mindMapData.forEach((grade) => {
       (grade.categories || []).forEach((cat) => {
-        uiState.collapsedCategories[cat.id] = true;
+        if (typeof uiState.collapsedCategories[cat.id] === 'undefined') {
+          uiState.collapsedCategories[cat.id] = true;
+        }
       });
     });
     saveUiState();
   }
   renderGradeFilters();
-  updateViewSwitcherUI();
 
   const filteredGrades = getFilteredData();
   const visibleItemsCount = filteredGrades.reduce(
@@ -909,22 +914,13 @@ function renderApp() {
 
   const isEmpty = visibleItemsCount === 0 && filteredGrades.length === 0;
   els.emptyState.classList.toggle('hidden', !isEmpty);
-  els.rootBanner.classList.toggle(
-    'hidden',
-    isEmpty || uiState.viewMode === 'table'
-  );
+  els.rootBanner.classList.toggle('hidden', isEmpty);
 
   if (isEmpty) {
     els.mindmapContainer.classList.add('hidden');
-    els.tableContainer.classList.add('hidden');
-  } else if (uiState.viewMode === 'mindmap') {
-    els.mindmapContainer.classList.remove('hidden');
-    els.tableContainer.classList.add('hidden');
-    renderMindMap(filteredGrades);
   } else {
-    els.mindmapContainer.classList.add('hidden');
-    els.tableContainer.classList.remove('hidden');
-    renderTable(filteredGrades);
+    els.mindmapContainer.classList.remove('hidden');
+    renderMindMap(filteredGrades);
   }
 
   refreshIcons();
@@ -946,9 +942,10 @@ function isPlaceholderConfig(cfg) {
 async function saveData(successMessage = 'تم الحفظ والمزامنة') {
   const now = new Date();
   els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
+  saveDataToLocalStorage(mindMapData);
+  renderApp();
 
   if (!isCloudConfigured || !scheduleDocRef) {
-    renderApp();
     showToast(`${successMessage} (محلياً)`);
     return;
   }
@@ -968,22 +965,23 @@ async function saveData(successMessage = 'تم الحفظ والمزامنة') {
     showStatusAlert(
       'error',
       'تعذر حفظ التعديلات على Firestore',
-      'تأكد من إعدادات Firestore Security Rules (الملف firestore.rules) ومن اتصالك بالإنترنت.'
+      'تم حفظ التغييرات محلياً في المتصفح. تأكد من إعدادات Firestore Security Rules (الملف firestore.rules) ومن اتصالك بالإنترنت.'
     );
-    showToast('فشل الحفظ في السحابة');
+    showToast(`${successMessage} (محلياً)`);
   }
 }
 
 function initCloudDB() {
   if (isPlaceholderConfig(firebaseConfig)) {
     isCloudConfigured = false;
-    mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
+    mindMapData =
+      loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
     setSyncStatus('preview', 'وضع المعاينة (أضف مفاتيح Firebase)');
-    els.lastSavedLabel.textContent = 'آخر تحديث: بيانات افتراضية محلية';
+    els.lastSavedLabel.textContent = 'آخر تحديث: بيانات محلية';
     showStatusAlert(
       'warning',
       'وضع المعاينة المحلي نشط',
-      'يعمل التطبيق الآن بكامل مزاياه على البيانات الافتراضية. لتفعيل المزامنة السحابية الفورية بين جميع الأجهزة، أضف مفاتيح مشروعك في ملف config.js.'
+      'يعمل التطبيق الآن بكامل مزاياه مع الحفظ المحلي. لتفعيل المزامنة السحابية الفورية بين جميع الأجهزة، أضف مفاتيح مشروعك في ملف config.js.'
     );
     renderApp();
     return;
@@ -1013,17 +1011,22 @@ function initCloudDB() {
             isSeeding = true;
             try {
               setSyncStatus('syncing', 'جاري تهيئة قاعدة البيانات...');
-              const initialGrades = structuredClone(INITIAL_SCHEDULE_DATA);
+              const initialGrades =
+                loadDataFromLocalStorage() ||
+                structuredClone(INITIAL_SCHEDULE_DATA);
               await setDoc(scheduleDocRef, {
                 grades: initialGrades,
                 updatedAt: serverTimestamp(),
                 version: 1,
               });
               mindMapData = initialGrades;
+              saveDataToLocalStorage(mindMapData);
               renderApp();
             } catch (seedErr) {
               console.error('Auto-seeding error:', seedErr);
-              mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
+              mindMapData =
+                loadDataFromLocalStorage() ||
+                structuredClone(INITIAL_SCHEDULE_DATA);
               setSyncStatus('error', 'تعذر تهيئة Firestore');
               showStatusAlert(
                 'error',
@@ -1039,6 +1042,7 @@ function initCloudDB() {
         }
 
         mindMapData = data.grades;
+        saveDataToLocalStorage(mindMapData);
         const updatedDate =
           data.updatedAt && typeof data.updatedAt.toDate === 'function'
             ? data.updatedAt.toDate()
@@ -1061,7 +1065,9 @@ function initCloudDB() {
         console.error('Firestore onSnapshot error:', error);
         els.loadingState.classList.add('hidden');
         if (mindMapData.length === 0) {
-          mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
+          mindMapData =
+            loadDataFromLocalStorage() ||
+            structuredClone(INITIAL_SCHEDULE_DATA);
         }
         setSyncStatus('error', 'تعذر الاتصال بالسحابة');
         const isPermission = error?.code === 'permission-denied';
@@ -1072,7 +1078,7 @@ function initCloudDB() {
             : 'خطأ في الاتصال بـ Firestore',
           isPermission
             ? 'تحقق من نشر قواعد firestore.rules في مشروع Firebase الخاص بك للسماح بالقراءة والكتابة على schedules/main_schedule.'
-            : 'تم عرض البيانات الافتراضية مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
+            : 'تم عرض البيانات المحفوظة محلياً مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
         );
         renderApp();
       }
@@ -1081,7 +1087,8 @@ function initCloudDB() {
     console.error('Firebase init error:', initErr);
     els.loadingState.classList.add('hidden');
     isCloudConfigured = false;
-    mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
+    mindMapData =
+      loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
     setSyncStatus('error', 'خطأ في تهيئة Firebase');
     showStatusAlert(
       'error',
@@ -1122,6 +1129,9 @@ function openDetailModal(gradeId, categoryId, itemIndex) {
   els.detailGradeBadge.className = `px-2.5 py-0.5 rounded-full text-xs font-extrabold border ${theme.badge}`;
   els.detailGradeBadge.textContent = grade.shortTitle || grade.title;
   els.detailCategoryBadge.innerHTML = `<i data-lucide="${escapeHtml(cat.icon || 'folder')}" class="w-3.5 h-3.5"></i><span>${escapeHtml(cat.title)}</span>`;
+  if (els.detailPinnedBadge) {
+    els.detailPinnedBadge.classList.toggle('hidden', !item.pinned);
+  }
   els.detailTitle.textContent = item.title;
   els.detailBody.textContent = item.details;
   els.detailBadges.innerHTML = (item.badges || [])
@@ -1132,9 +1142,30 @@ function openDetailModal(gradeId, categoryId, itemIndex) {
   refreshIcons();
 }
 
+function populateOrderSelect(selectEl, totalSlots, selectedPosition = 1) {
+  if (!selectEl) return;
+  const count = Math.max(1, totalSlots);
+  const clamped = Math.max(1, Math.min(selectedPosition, count));
+  const options = [];
+  for (let i = 1; i <= count; i++) {
+    let suffix = '';
+    if (i === 1) suffix = ' (الأول)';
+    else if (i === count && count > 1) suffix = ' (الأخير)';
+    options.push(
+      `<option value="${i}" ${i === clamped ? 'selected' : ''}>${i}${suffix}</option>`
+    );
+  }
+  selectEl.innerHTML = options.join('');
+}
+
 function populateCategoryOptions(gradeId, selectedCategoryId = null) {
   const grade = findGrade(gradeId);
   const categories = grade?.categories || [];
+  if (categories.length === 0) {
+    els.formCategorySelect.innerHTML =
+      '<option value="">لا توجد أقسام — أضف قسماً أولاً</option>';
+    return;
+  }
   els.formCategorySelect.innerHTML = categories
     .map(
       (c) =>
@@ -1145,7 +1176,34 @@ function populateCategoryOptions(gradeId, selectedCategoryId = null) {
     .join('');
 }
 
-function addBadgeInputRow(text = '', type = 'info') {
+function updateItemOrderSelect() {
+  const gradeId = els.formGradeSelect.value;
+  const catId = els.formCategorySelect.value;
+  const grade = findGrade(gradeId);
+  const cat = findCategory(grade, catId);
+  const itemsCount = (cat?.items || []).length;
+
+  const isSameOrigin =
+    editingTarget &&
+    editingTarget.gradeId === gradeId &&
+    editingTarget.categoryId === catId;
+
+  if (isSameOrigin) {
+    populateOrderSelect(
+      els.formItemOrder,
+      Math.max(1, itemsCount),
+      editingTarget.itemIndex + 1
+    );
+  } else {
+    populateOrderSelect(els.formItemOrder, itemsCount + 1, 1);
+  }
+}
+
+function addBadgeInputRow(
+  text = '',
+  type = 'info',
+  container = els.badgesInputsContainer
+) {
   const row = document.createElement('div');
   row.className = 'flex items-center gap-2';
 
@@ -1177,8 +1235,18 @@ function addBadgeInputRow(text = '', type = 'info') {
     row.remove();
   });
 
-  els.badgesInputsContainer.appendChild(row);
+  container.appendChild(row);
   refreshIcons();
+}
+
+function readBadgesFromContainer(container) {
+  const badges = [];
+  container.querySelectorAll(':scope > div').forEach((row) => {
+    const text = row.querySelector('.badge-text-input')?.value.trim();
+    const type = row.querySelector('.badge-type-select')?.value || 'neutral';
+    if (text) badges.push({ text, type });
+  });
+  return badges;
 }
 
 function openFormModal({
@@ -1220,36 +1288,138 @@ function openFormModal({
     editingTarget = { gradeId, categoryId, itemIndex };
     els.formModalTitleText.textContent = 'تعديل البند';
     populateCategoryOptions(gradeId, categoryId);
+    updateItemOrderSelect();
     els.formItemTitle.value = item.title || '';
     els.formItemDetails.value = item.details || '';
+    if (els.formItemPinned) els.formItemPinned.checked = Boolean(item.pinned);
 
     if (item.badges && item.badges.length > 0) {
-      item.badges.forEach((b) => addBadgeInputRow(b.text, b.type));
+      item.badges.forEach((b) =>
+        addBadgeInputRow(b.text, b.type, els.badgesInputsContainer)
+      );
     } else {
-      addBadgeInputRow('', 'info');
+      addBadgeInputRow('', 'info', els.badgesInputsContainer);
     }
   } else {
     editingTarget = null;
     els.formModalTitleText.textContent = 'إضافة بند جديد';
     populateCategoryOptions(defaultGradeId, categoryId);
+    updateItemOrderSelect();
     els.formItemTitle.value = '';
     els.formItemDetails.value = '';
-    addBadgeInputRow('', 'success');
+    if (els.formItemPinned) els.formItemPinned.checked = false;
+    addBadgeInputRow('', 'success', els.badgesInputsContainer);
   }
 
   els.formModal.classList.remove('hidden');
   setTimeout(() => els.formItemTitle.focus(), 50);
 }
 
-function openEditCategoryModal(gradeId, categoryId) {
+function updateCategoryOrderSelect() {
+  const gradeId = els.categoryGradeSelect.value;
   const grade = findGrade(gradeId);
-  const cat = findCategory(grade, categoryId);
-  if (!cat) return;
+  const categories = grade?.categories || [];
 
-  editingCategoryTarget = { gradeId, categoryId };
-  els.categoryTitleInput.value = cat.title || '';
+  if (editingCategoryTarget && editingCategoryTarget.gradeId === gradeId) {
+    const currentIdx = categories.findIndex(
+      (c) => c.id === editingCategoryTarget.categoryId
+    );
+    populateOrderSelect(
+      els.categoryOrderSelect,
+      Math.max(1, categories.length),
+      currentIdx >= 0 ? currentIdx + 1 : 1
+    );
+  } else {
+    populateOrderSelect(
+      els.categoryOrderSelect,
+      categories.length + 1,
+      categories.length + 1
+    );
+  }
+}
+
+function openCategoryModal({
+  mode = 'add',
+  gradeId = null,
+  categoryId = null,
+} = {}) {
+  if (mindMapData.length === 0) return;
+
+  const defaultGradeId =
+    gradeId ||
+    (uiState.selectedGrade !== 'all'
+      ? uiState.selectedGrade
+      : mindMapData[0].id);
+
+  els.categoryGradeSelect.innerHTML = mindMapData
+    .map(
+      (g) =>
+        `<option value="${escapeHtml(g.id)}" ${
+          g.id === defaultGradeId ? 'selected' : ''
+        }>${escapeHtml(g.title)}</option>`
+    )
+    .join('');
+
+  els.categoryBadgesInputsContainer.innerHTML = '';
+
+  if (mode === 'edit' && gradeId !== null && categoryId !== null) {
+    const grade = findGrade(gradeId);
+    const cat = findCategory(grade, categoryId);
+    if (!cat) return;
+
+    editingCategoryTarget = { gradeId, categoryId };
+    els.categoryModalTitleText.textContent = 'تعديل القسم';
+    els.categoryModalIcon.setAttribute('data-lucide', 'folder-edit');
+    els.deleteCategoryBtn.classList.remove('hidden');
+
+    const catIcon = cat.icon || 'folder';
+    if (
+      ![...els.categoryIconSelect.options].some((opt) => opt.value === catIcon)
+    ) {
+      const customOpt = document.createElement('option');
+      customOpt.value = catIcon;
+      customOpt.textContent = catIcon;
+      els.categoryIconSelect.appendChild(customOpt);
+    }
+    els.categoryIconSelect.value = catIcon;
+    updateCategoryOrderSelect();
+    els.categoryTitleInput.value = cat.title || '';
+    els.categoryDetailsInput.value =
+      typeof cat.details === 'string' ? cat.details : '';
+    els.categoryPinnedInput.checked = Boolean(cat.pinned);
+
+    if (Array.isArray(cat.badges) && cat.badges.length > 0) {
+      cat.badges.forEach((b) =>
+        addBadgeInputRow(b.text || '', b.type || 'info', els.categoryBadgesInputsContainer)
+      );
+    } else {
+      addBadgeInputRow('', 'info', els.categoryBadgesInputsContainer);
+    }
+  } else {
+    editingCategoryTarget = null;
+    els.categoryModalTitleText.textContent = 'إضافة قسم جديد';
+    els.categoryModalIcon.setAttribute('data-lucide', 'folder-plus');
+    els.deleteCategoryBtn.classList.add('hidden');
+
+    els.categoryIconSelect.value = 'folder';
+    updateCategoryOrderSelect();
+    els.categoryTitleInput.value = '';
+    els.categoryDetailsInput.value = '';
+    els.categoryPinnedInput.checked = false;
+    addBadgeInputRow('', 'success', els.categoryBadgesInputsContainer);
+  }
+
   els.categoryModal.classList.remove('hidden');
+  refreshIcons();
   setTimeout(() => els.categoryTitleInput.focus(), 50);
+}
+
+function openAddCategoryModal(gradeId = null) {
+  openCategoryModal({ mode: 'add', gradeId });
+}
+
+function openEditCategoryModal(gradeId, categoryId) {
+  openCategoryModal({ mode: 'edit', gradeId, categoryId });
 }
 
 function openEditGradeModal(gradeId) {
@@ -1291,6 +1461,34 @@ function deleteItem(gradeId, categoryId, itemIndex) {
   });
 }
 
+function deleteCategory(gradeId, categoryId) {
+  const grade = findGrade(gradeId);
+  const cat = findCategory(grade, categoryId);
+  if (!grade || !cat) return;
+
+  const itemsCount = (cat.items || []).length;
+  const message =
+    itemsCount > 0
+      ? `هل أنت متأكد من حذف القسم "${cat.title}"؟ سيتم حذف القسم وجميع البنود بداخله (${itemsCount} بنود) نهائياً على جميع الأجهزة.`
+      : `هل أنت متأكد من حذف القسم "${cat.title}"؟ سيتم تطبيق الحذف على جميع الأجهزة المتصلة.`;
+
+  openConfirmModal({
+    title: 'حذف القسم',
+    message,
+    actionText: 'حذف القسم',
+    onConfirm: async () => {
+      const idx = (grade.categories || []).findIndex((c) => c.id === categoryId);
+      if (idx >= 0) {
+        grade.categories.splice(idx, 1);
+      }
+      delete uiState.collapsedCategories[categoryId];
+      saveUiState();
+      els.categoryModal.classList.add('hidden');
+      await saveData('تم حذف القسم بنجاح');
+    },
+  });
+}
+
 function toggleCategory(categoryId) {
   uiState.collapsedCategories[categoryId] =
     !uiState.collapsedCategories[categoryId];
@@ -1321,9 +1519,25 @@ function buildPlainTextSummary() {
   for (const grade of filtered) {
     lines.push(`🔷 ${grade.title}`);
     for (const cat of grade.categories || []) {
-      if (!cat.items || cat.items.length === 0) continue;
-      lines.push(`  📂 ${cat.title}:`);
-      for (const item of cat.items) {
+      const catBadgeTexts = (cat.badges || [])
+        .map((b) => b.text)
+        .filter(Boolean);
+      const catBadgesSuffix = catBadgeTexts.length
+        ? ` [${catBadgeTexts.join(' | ')}]`
+        : '';
+      if (!cat.items || cat.items.length === 0) {
+        if (!cat.details && catBadgeTexts.length === 0) continue;
+      }
+      lines.push(`  📂 ${cat.title}${catBadgesSuffix}:`);
+      if (cat.details) {
+        lines.push(
+          cat.details
+            .split('\n')
+            .map((l) => `    ${l}`)
+            .join('\n')
+        );
+      }
+      for (const item of cat.items || []) {
         const badgeTexts = (item.badges || [])
           .map((b) => b.text)
           .filter(Boolean);
@@ -1372,7 +1586,9 @@ window.openEditModal = (gradeId, categoryId, itemIndex) =>
 window.openAddForCategory = (gradeId, categoryId) =>
   openFormModal({ mode: 'add', gradeId, categoryId });
 window.deleteItem = deleteItem;
+window.openAddCategoryModal = openAddCategoryModal;
 window.openEditCategoryModal = openEditCategoryModal;
+window.deleteCategory = deleteCategory;
 window.openEditGradeModal = openEditGradeModal;
 
 // ==================== EVENT LISTENERS ====================
@@ -1380,6 +1596,18 @@ function bindEvents() {
   // Theme toggles
   els.mobileThemeBtn.addEventListener('click', toggleTheme);
   els.desktopThemeBtn.addEventListener('click', toggleTheme);
+
+  // Add Category triggers
+  if (els.mobileAddCategoryBtn) {
+    els.mobileAddCategoryBtn.addEventListener('click', () =>
+      openAddCategoryModal()
+    );
+  }
+  if (els.desktopAddCategoryBtn) {
+    els.desktopAddCategoryBtn.addEventListener('click', () =>
+      openAddCategoryModal()
+    );
+  }
 
   // Add Item triggers
   els.mobileAddBtn.addEventListener('click', () =>
@@ -1413,19 +1641,6 @@ function bindEvents() {
     renderApp();
   });
 
-  // View Switcher
-  els.viewMindmapBtn.addEventListener('click', () => {
-    uiState.viewMode = 'mindmap';
-    saveUiState();
-    renderApp();
-  });
-
-  els.viewTableBtn.addEventListener('click', () => {
-    uiState.viewMode = 'table';
-    saveUiState();
-    renderApp();
-  });
-
   // Mindmap expand/collapse
   els.expandAllBtn.addEventListener('click', expandAllCategories);
   els.collapseAllBtn.addEventListener('click', collapseAllCategories);
@@ -1437,21 +1652,6 @@ function bindEvents() {
 
   // Footer buttons
   els.copySummaryBtn.addEventListener('click', copySummaryToClipboard);
-  els.resetDbBtn.addEventListener('click', () => {
-    openConfirmModal({
-      title: 'استعادة البيانات الأصلية',
-      message:
-        'سيتم استبدال جميع البيانات الحالية بالبيانات الافتراضية الأساسية ومزامنتها مع السحابة. هل تريد المتابعة؟',
-      actionText: 'استعادة البيانات',
-      onConfirm: async () => {
-        mindMapData = structuredClone(INITIAL_SCHEDULE_DATA);
-        uiState.selectedGrade = 'all';
-        uiState.collapsedCategories = {};
-        saveUiState();
-        await saveData('تمت استعادة البيانات الأصلية بنجاح');
-      },
-    });
-  });
 
   // Detail Modal
   els.closeDetailX.addEventListener('click', () =>
@@ -1479,12 +1679,23 @@ function bindEvents() {
     );
   });
 
-  // Form Modal
+  // Form Modal (Item Add/Edit)
   els.formGradeSelect.addEventListener('change', (e) => {
     populateCategoryOptions(e.target.value);
+    updateItemOrderSelect();
   });
+  els.formCategorySelect.addEventListener('change', () => {
+    updateItemOrderSelect();
+  });
+  if (els.formItemPinned) {
+    els.formItemPinned.addEventListener('change', (e) => {
+      if (e.target.checked && els.formItemOrder) {
+        els.formItemOrder.value = '1';
+      }
+    });
+  }
   els.addBadgeFieldBtn.addEventListener('click', () =>
-    addBadgeInputRow('', 'info')
+    addBadgeInputRow('', 'info', els.badgesInputsContainer)
   );
   els.closeFormX.addEventListener('click', () =>
     els.formModal.classList.add('hidden')
@@ -1499,20 +1710,21 @@ function bindEvents() {
     const targetCategoryId = els.formCategorySelect.value;
     const title = els.formItemTitle.value.trim();
     const details = els.formItemDetails.value.trim();
+    const pinned = Boolean(els.formItemPinned?.checked);
+    const desiredOrder = Math.max(
+      1,
+      parseInt(els.formItemOrder?.value || '1', 10) || 1
+    );
 
-    if (!title || !details) return;
+    if (!targetCategoryId || !title || !details) {
+      if (!targetCategoryId) {
+        showToast('يرجى إضافة قسم أولاً داخل هذا الصف');
+      }
+      return;
+    }
 
-    const badges = [];
-    els.badgesInputsContainer
-      .querySelectorAll(':scope > div')
-      .forEach((row) => {
-        const text = row.querySelector('.badge-text-input')?.value.trim();
-        const type =
-          row.querySelector('.badge-type-select')?.value || 'neutral';
-        if (text) badges.push({ text, type });
-      });
-
-    const newItem = { title, details, badges };
+    const badges = readBadgesFromContainer(els.badgesInputsContainer);
+    const newItem = { title, details, badges, pinned };
     const destGrade = findGrade(targetGradeId);
     const destCat = findCategory(destGrade, targetCategoryId);
     if (!destCat) return;
@@ -1524,20 +1736,24 @@ function bindEvents() {
         categoryId: oldCatId,
         itemIndex,
       } = editingTarget;
-      if (oldGradeId === targetGradeId && oldCatId === targetCategoryId) {
-        destCat.items[itemIndex] = newItem;
-      } else {
-        const oldGrade = findGrade(oldGradeId);
-        const oldCat = findCategory(oldGrade, oldCatId);
-        if (oldCat && Array.isArray(oldCat.items)) {
-          oldCat.items.splice(itemIndex, 1);
-        }
-        destCat.items.push(newItem);
+      const oldGrade = findGrade(oldGradeId);
+      const oldCat = findCategory(oldGrade, oldCatId);
+      if (oldCat && Array.isArray(oldCat.items)) {
+        oldCat.items.splice(itemIndex, 1);
       }
+      const insertIdx = Math.max(
+        0,
+        Math.min(desiredOrder - 1, destCat.items.length)
+      );
+      destCat.items.splice(insertIdx, 0, newItem);
       els.formModal.classList.add('hidden');
       await saveData('تم تحديث البند بنجاح');
     } else {
-      destCat.items.unshift(newItem);
+      const insertIdx = Math.max(
+        0,
+        Math.min(desiredOrder - 1, destCat.items.length)
+      );
+      destCat.items.splice(insertIdx, 0, newItem);
       // Ensure category is expanded when adding
       delete uiState.collapsedCategories[targetCategoryId];
       saveUiState();
@@ -1546,7 +1762,25 @@ function bindEvents() {
     }
   });
 
-  // Category Modal
+  // Category Modal (Add/Edit/Delete)
+  els.categoryGradeSelect.addEventListener('change', () => {
+    updateCategoryOrderSelect();
+  });
+  els.categoryPinnedInput.addEventListener('change', (e) => {
+    if (e.target.checked && els.categoryOrderSelect) {
+      els.categoryOrderSelect.value = '1';
+    }
+  });
+  els.addCategoryBadgeFieldBtn.addEventListener('click', () =>
+    addBadgeInputRow('', 'info', els.categoryBadgesInputsContainer)
+  );
+  els.deleteCategoryBtn.addEventListener('click', () => {
+    if (!editingCategoryTarget) return;
+    deleteCategory(
+      editingCategoryTarget.gradeId,
+      editingCategoryTarget.categoryId
+    );
+  });
   els.closeCategoryX.addEventListener('click', () =>
     els.categoryModal.classList.add('hidden')
   );
@@ -1555,17 +1789,77 @@ function bindEvents() {
   );
   els.categoryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
-    if (!editingCategoryTarget) return;
-    const newTitle = els.categoryTitleInput.value.trim();
-    if (!newTitle) return;
+    const targetGradeId = els.categoryGradeSelect.value;
+    const title = els.categoryTitleInput.value.trim();
+    const details = els.categoryDetailsInput.value.trim();
+    const icon = els.categoryIconSelect.value || 'folder';
+    const pinned = Boolean(els.categoryPinnedInput.checked);
+    const desiredOrder = Math.max(
+      1,
+      parseInt(els.categoryOrderSelect.value || '1', 10) || 1
+    );
 
-    const grade = findGrade(editingCategoryTarget.gradeId);
-    const cat = findCategory(grade, editingCategoryTarget.categoryId);
-    if (!cat) return;
+    if (!title) return;
 
-    cat.title = newTitle;
-    els.categoryModal.classList.add('hidden');
-    await saveData('تم تحديث اسم القسم');
+    const badges = readBadgesFromContainer(els.categoryBadgesInputsContainer);
+    const destGrade = findGrade(targetGradeId);
+    if (!destGrade) return;
+    if (!Array.isArray(destGrade.categories)) destGrade.categories = [];
+
+    if (editingCategoryTarget) {
+      const { gradeId: oldGradeId, categoryId } = editingCategoryTarget;
+      const oldGrade = findGrade(oldGradeId);
+      const oldIdx = (oldGrade?.categories || []).findIndex(
+        (c) => c.id === categoryId
+      );
+      if (oldIdx < 0) return;
+
+      const existingCat = oldGrade.categories[oldIdx];
+      oldGrade.categories.splice(oldIdx, 1);
+
+      const updatedCat = {
+        ...existingCat,
+        title,
+        icon,
+        details,
+        badges,
+        pinned,
+        items: Array.isArray(existingCat.items) ? existingCat.items : [],
+      };
+
+      const insertIdx = Math.max(
+        0,
+        Math.min(desiredOrder - 1, destGrade.categories.length)
+      );
+      destGrade.categories.splice(insertIdx, 0, updatedCat);
+
+      els.categoryModal.classList.add('hidden');
+      await saveData('تم تحديث القسم بنجاح');
+    } else {
+      const newCategoryId = `cat-${Date.now()}-${Math.random()
+        .toString(36)
+        .slice(2, 6)}`;
+      const newCat = {
+        id: newCategoryId,
+        title,
+        icon,
+        details,
+        badges,
+        pinned,
+        items: [],
+      };
+
+      const insertIdx = Math.max(
+        0,
+        Math.min(desiredOrder - 1, destGrade.categories.length)
+      );
+      destGrade.categories.splice(insertIdx, 0, newCat);
+
+      delete uiState.collapsedCategories[newCategoryId];
+      saveUiState();
+      els.categoryModal.classList.add('hidden');
+      await saveData('تمت إضافة القسم بنجاح');
+    }
   });
 
   // Grade Modal
