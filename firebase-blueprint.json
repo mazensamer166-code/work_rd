@@ -1,0 +1,55 @@
+{
+  "entities": {
+    "UserPermissions": {
+      "title": "UserPermissions",
+      "description": "Granular permission flags assigned by the Super Admin to an Admin account.",
+      "type": "object",
+      "properties": {
+        "add": { "type": "boolean", "description": "Allow adding items and categories" },
+        "edit": { "type": "boolean", "description": "Allow editing items and categories" },
+        "duplicate": { "type": "boolean", "description": "Allow duplicating items" },
+        "delete": { "type": "boolean", "description": "Allow deleting items and categories" },
+        "grades": { "type": "boolean", "description": "Allow editing grade titles" }
+      },
+      "required": ["add", "edit", "duplicate", "delete", "grades"]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authorized Super Admin or Admin user profile and RBAC permissions.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "minLength": 3, "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "role": { "type": "string", "enum": ["super_admin", "admin"] },
+        "isApproved": { "type": "boolean" },
+        "permissions": { "$ref": "#/entities/UserPermissions" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "isApproved", "permissions", "createdAt", "updatedAt"]
+    },
+    "ScheduleDocument": {
+      "title": "ScheduleDocument",
+      "description": "Main study schedule mind map document storing grades, categories, and items.",
+      "type": "object",
+      "properties": {
+        "grades": { "type": "array" },
+        "version": { "type": "integer" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["grades", "version", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User authorization records managed by the Super Admin."
+    },
+    "/schedules/{docId}": {
+      "schema": { "$ref": "#/entities/ScheduleDocument" },
+      "description": "Protected study schedule data accessible only to authenticated, approved users."
+    }
+  }
+}

@@ -1,17 +1,72 @@
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {
+  initializeApp,
+  deleteApp,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {
+  getAuth,
+  setPersistence,
+  browserLocalPersistence,
+  inMemoryPersistence,
+  onAuthStateChanged,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  signOut,
+} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   getFirestore,
+  collection,
   doc,
+  getDoc,
+  getDocFromServer,
   onSnapshot,
   setDoc,
+  updateDoc,
+  deleteDoc,
+  query,
+  orderBy,
+  limit,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { firebaseConfig, DB_CONFIG } from './config.js?v=20261214b';
-import { INITIAL_SCHEDULE_DATA } from './seed-data.js?v=20261214b';
+import { firebaseConfig, DB_CONFIG, AUTH_CONFIG } from './config.js?v=20261214d';
+import { INITIAL_SCHEDULE_DATA } from './seed-data.js?v=20261214d';
 
 // ==================== CONSTANTS & THEMES ====================
 const UI_STORAGE_KEY = 'study_schedule_ui_state_v1';
 const DATA_STORAGE_KEY = 'study_schedule_data_v1';
+const AUTH_SESSION_STORAGE_KEY = 'study_schedule_auth_session_v1';
+
+const PERMISSION_DEFINITIONS = [
+  { key: 'add', label: 'إضافة' },
+  { key: 'edit', label: 'تعديل' },
+  { key: 'duplicate', label: 'تكرار' },
+  { key: 'delete', label: 'حذف' },
+  { key: 'grades', label: 'تعديل الصفوف' },
+];
+
+const DEFAULT_ADMIN_PERMISSIONS = {
+  add: false,
+  edit: false,
+  duplicate: false,
+  delete: false,
+  grades: false,
+};
+
+const SUPER_ADMIN_PERMISSIONS = {
+  add: true,
+  edit: true,
+  duplicate: true,
+  delete: true,
+  grades: true,
+};
+
+const OperationType = {
+  CREATE: 'create',
+  UPDATE: 'update',
+  DELETE: 'delete',
+  LIST: 'list',
+  GET: 'get',
+  WRITE: 'write',
+};
 
 const GRADE_THEMES = {
   emerald: {
@@ -101,10 +156,22 @@ const BADGE_TYPE_LABELS = [
 // ==================== APPLICATION STATE ====================
 let mindMapData = [];
 let searchQuery = '';
+let firebaseApp = null;
+let auth = null;
 let db = null;
 let scheduleDocRef = null;
 let isCloudConfigured = false;
 let isSeeding = false;
+
+let currentUser = null;
+let currentUserProfile = null;
+let isAuthSubmitting = false;
+let isCreatingAdmin = false;
+let unsubscribeSchedule = null;
+let unsubscribeUserProfile = null;
+let unsubscribeUsersDirectory = null;
+let usersDirectory = [];
+let sessionIntervalId = null;
 
 let editingTarget = null; // { gradeId, categoryId, itemIndex } | null
 let editingCategoryTarget = null; // { gradeId, categoryId } | null
@@ -182,9 +249,31 @@ function loadDataFromLocalStorage() {
 
 // ==================== DOM ELEMENTS ====================
 const els = {
+  // Auth Gate
+  authGateScreen: document.getElementById('authGateScreen'),
+  authenticatedWorkspace: document.getElementById('authenticatedWorkspace'),
+  loginThemeBtn: document.getElementById('loginThemeBtn'),
+  authGateHeading: document.getElementById('authGateHeading'),
+  authGateSubheading: document.getElementById('authGateSubheading'),
+  authGateErrorBox: document.getElementById('authGateErrorBox'),
+  authLoginForm: document.getElementById('authLoginForm'),
+  loginEmailInput: document.getElementById('loginEmailInput'),
+  loginPasswordInput: document.getElementById('loginPasswordInput'),
+  toggleLoginPasswordBtn: document.getElementById('toggleLoginPasswordBtn'),
+  authSubmitBtn: document.getElementById('authSubmitBtn'),
+  authSubmitBtnText: document.getElementById('authSubmitBtnText'),
+
+  // Workspace Header & User Controls
   dbSyncBadge: document.getElementById('dbSyncBadge'),
   dbSyncDot: document.getElementById('dbSyncDot'),
   dbSyncText: document.getElementById('dbSyncText'),
+  authUserSummary: document.getElementById('authUserSummary'),
+  authUserRoleLabel: document.getElementById('authUserRoleLabel'),
+  sessionCountdownLabel: document.getElementById('sessionCountdownLabel'),
+  mobileOpenUsersBtn: document.getElementById('mobileOpenUsersBtn'),
+  openUsersModalBtn: document.getElementById('openUsersModalBtn'),
+  mobileLogoutBtn: document.getElementById('mobileLogoutBtn'),
+  logoutBtn: document.getElementById('logoutBtn'),
   mobileAddCategoryBtn: document.getElementById('mobileAddCategoryBtn'),
   desktopAddCategoryBtn: document.getElementById('desktopAddCategoryBtn'),
   mobileAddBtn: document.getElementById('mobileAddBtn'),
@@ -277,6 +366,24 @@ const els = {
   confirmMessage: document.getElementById('confirmMessage'),
   confirmCancelBtn: document.getElementById('confirmCancelBtn'),
   confirmActionBtn: document.getElementById('confirmActionBtn'),
+
+  // Super Admin Users Modal
+  usersModal: document.getElementById('usersModal'),
+  usersCountLabel: document.getElementById('usersCountLabel'),
+  closeUsersX: document.getElementById('closeUsersX'),
+  closeUsersBtn: document.getElementById('closeUsersBtn'),
+  createAdminForm: document.getElementById('createAdminForm'),
+  newAdminNameInput: document.getElementById('newAdminNameInput'),
+  newAdminEmailInput: document.getElementById('newAdminEmailInput'),
+  newAdminPasswordInput: document.getElementById('newAdminPasswordInput'),
+  newAdminApprovedInput: document.getElementById('newAdminApprovedInput'),
+  newAdminPermAdd: document.getElementById('newAdminPermAdd'),
+  newAdminPermEdit: document.getElementById('newAdminPermEdit'),
+  newAdminPermDuplicate: document.getElementById('newAdminPermDuplicate'),
+  newAdminPermDelete: document.getElementById('newAdminPermDelete'),
+  newAdminPermGrades: document.getElementById('newAdminPermGrades'),
+  createAdminSubmitBtn: document.getElementById('createAdminSubmitBtn'),
+  usersListContainer: document.getElementById('usersListContainer'),
 
   // Toast
   toast: document.getElementById('toast'),
@@ -735,7 +842,9 @@ function renderMindMap(filteredGrades) {
                       </h4>
                     </div>
                     <div class="flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
-                      <button
+                      ${
+                        hasPermission('duplicate')
+                          ? `<button
                         type="button"
                         title="تكرار البند"
                         aria-label="تكرار البند"
@@ -746,8 +855,12 @@ function renderMindMap(filteredGrades) {
                         class="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/60 transition"
                       >
                         <i data-lucide="copy-plus" class="w-3.5 h-3.5 pointer-events-none"></i>
-                      </button>
-                      <button
+                      </button>`
+                          : ''
+                      }
+                      ${
+                        hasPermission('edit')
+                          ? `<button
                         type="button"
                         title="تعديل البند"
                         aria-label="تعديل البند"
@@ -758,8 +871,12 @@ function renderMindMap(filteredGrades) {
                         class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition"
                       >
                         <i data-lucide="pencil" class="w-3.5 h-3.5 pointer-events-none"></i>
-                      </button>
-                      <button
+                      </button>`
+                          : ''
+                      }
+                      ${
+                        hasPermission('delete')
+                          ? `<button
                         type="button"
                         title="حذف البند"
                         aria-label="حذف البند"
@@ -770,7 +887,9 @@ function renderMindMap(filteredGrades) {
                         class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition"
                       >
                         <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
-                      </button>
+                      </button>`
+                          : ''
+                      }
                     </div>
                   </div>
 
@@ -817,7 +936,9 @@ function renderMindMap(filteredGrades) {
                 </div>
 
                 <div class="flex items-center gap-0.5 sm:gap-1 shrink-0">
-                  <button
+                  ${
+                    hasPermission('add')
+                      ? `<button
                     type="button"
                     title="إضافة بند لهذا القسم"
                     aria-label="إضافة بند لهذا القسم"
@@ -827,8 +948,12 @@ function renderMindMap(filteredGrades) {
                     class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
                   >
                     <i data-lucide="plus" class="w-3.5 h-3.5 pointer-events-none"></i>
-                  </button>
-                  <button
+                  </button>`
+                      : ''
+                  }
+                  ${
+                    hasPermission('edit')
+                      ? `<button
                     type="button"
                     title="تعديل القسم"
                     aria-label="تعديل القسم"
@@ -838,8 +963,12 @@ function renderMindMap(filteredGrades) {
                     class="p-1.5 rounded-lg text-slate-500 hover:text-violet-600 dark:text-slate-400 dark:hover:text-violet-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
                   >
                     <i data-lucide="edit-3" class="w-3.5 h-3.5 pointer-events-none"></i>
-                  </button>
-                  <button
+                  </button>`
+                      : ''
+                  }
+                  ${
+                    hasPermission('delete')
+                      ? `<button
                     type="button"
                     title="حذف القسم"
                     aria-label="حذف القسم"
@@ -849,7 +978,9 @@ function renderMindMap(filteredGrades) {
                     class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-950/60 transition"
                   >
                     <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
-                  </button>
+                  </button>`
+                      : ''
+                  }
                   <span class="p-1 text-slate-500 dark:text-slate-400 transition-transform duration-200 pointer-events-none ${
                     isCollapsed ? 'rotate-90' : 'rotate-0'
                   }">
@@ -916,7 +1047,9 @@ function renderMindMap(filteredGrades) {
               <span class="px-2.5 py-0.5 rounded-full text-xs font-extrabold bg-white/20 border border-white/20">
                 ${escapeHtml(grade.shortTitle || '')}
               </span>
-              <button
+              ${
+                hasPermission('add')
+                  ? `<button
                 type="button"
                 title="إضافة قسم جديد لهذا الصف"
                 aria-label="إضافة قسم جديد لهذا الصف"
@@ -925,8 +1058,12 @@ function renderMindMap(filteredGrades) {
                 class="p-1.5 rounded-lg bg-white/15 hover:bg-white/30 text-white transition"
               >
                 <i data-lucide="folder-plus" class="w-3.5 h-3.5 pointer-events-none"></i>
-              </button>
-              <button
+              </button>`
+                  : ''
+              }
+              ${
+                hasPermission('grades')
+                  ? `<button
                 type="button"
                 title="تعديل بيانات الصف"
                 aria-label="تعديل بيانات الصف"
@@ -935,7 +1072,9 @@ function renderMindMap(filteredGrades) {
                 class="p-1.5 rounded-lg bg-white/10 hover:bg-white/25 text-white transition"
               >
                 <i data-lucide="pencil" class="w-3.5 h-3.5 pointer-events-none"></i>
-              </button>
+              </button>`
+                  : ''
+              }
             </div>
           </div>
 
@@ -993,6 +1132,396 @@ function renderApp() {
   refreshIcons();
 }
 
+// ==================== AUTHENTICATION, 24H SESSION & RBAC ====================
+function normalizeEmail(email = '') {
+  return String(email).trim().toLowerCase();
+}
+
+function isSuperAdminEmail(email = '') {
+  return (
+    normalizeEmail(email) !== '' &&
+    normalizeEmail(email) === normalizeEmail(AUTH_CONFIG.superAdminEmail)
+  );
+}
+
+function isSuperAdminUser() {
+  return Boolean(
+    currentUser &&
+      currentUserProfile &&
+      currentUserProfile.role === 'super_admin' &&
+      currentUserProfile.isApproved === true
+  );
+}
+
+function hasPermission(perm) {
+  if (isSuperAdminUser()) return true;
+  if (
+    currentUserProfile &&
+    currentUserProfile.role === 'admin' &&
+    currentUserProfile.isApproved === true &&
+    currentUserProfile.permissions &&
+    typeof currentUserProfile.permissions === 'object'
+  ) {
+    return Boolean(currentUserProfile.permissions[perm]);
+  }
+  return false;
+}
+
+function handleFirestoreError(error, operationType, path) {
+  const errInfo = {
+    error: error instanceof Error ? error.message : String(error),
+    operationType,
+    path,
+    authInfo: {
+      userId: auth?.currentUser?.uid || null,
+      email: auth?.currentUser?.email || null,
+      emailVerified: auth?.currentUser?.emailVerified ?? null,
+    },
+  };
+  console.error('Firestore Error:', JSON.stringify(errInfo));
+  return errInfo;
+}
+
+function startLocalSession(user) {
+  if (!user) return null;
+  const now = Date.now();
+  const ttl = Number(AUTH_CONFIG.sessionTtlMs) || 24 * 60 * 60 * 1000;
+  const session = {
+    uid: user.uid,
+    email: normalizeEmail(user.email),
+    startedAt: now,
+    expiresAt: now + ttl,
+  };
+  try {
+    localStorage.setItem(AUTH_SESSION_STORAGE_KEY, JSON.stringify(session));
+  } catch {
+    // Ignore storage quota errors
+  }
+  return session;
+}
+
+function getValidLocalSession(uid) {
+  if (!uid) return null;
+  try {
+    const raw = localStorage.getItem(AUTH_SESSION_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (
+      parsed &&
+      parsed.uid === uid &&
+      Number.isFinite(parsed.expiresAt) &&
+      Date.now() < parsed.expiresAt
+    ) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function clearLocalSession() {
+  try {
+    localStorage.removeItem(AUTH_SESSION_STORAGE_KEY);
+  } catch {
+    // Ignore
+  }
+}
+
+function formatRemainingSession(expiresAt) {
+  const diff = Math.max(0, expiresAt - Date.now());
+  const totalMinutes = Math.floor(diff / 60000);
+  const hours = Math.floor(totalMinutes / 60);
+  const mins = totalMinutes % 60;
+  return `${String(hours).padStart(2, '0')}:${String(mins).padStart(2, '0')}`;
+}
+
+function updateSessionCountdownDisplay() {
+  if (!currentUser || !els.sessionCountdownLabel) return;
+  const session = getValidLocalSession(currentUser.uid);
+  if (!session) {
+    expireSessionAndSignOut(
+      'انتهت صلاحية الجلسة (24 ساعة). يرجى تسجيل الدخول مرة أخرى.'
+    );
+    return;
+  }
+  els.sessionCountdownLabel.textContent = `متبقي: ${formatRemainingSession(session.expiresAt)}`;
+}
+
+function ensureValidSessionOrLogout() {
+  if (!currentUser) {
+    showAuthGate('يرجى تسجيل الدخول للمتابعة.');
+    return false;
+  }
+  const session = getValidLocalSession(currentUser.uid);
+  if (!session) {
+    expireSessionAndSignOut(
+      'انتهت صلاحية الجلسة (24 ساعة). يرجى تسجيل الدخول مرة أخرى.'
+    );
+    return false;
+  }
+  return true;
+}
+
+function detachRealtimeListeners() {
+  if (typeof unsubscribeSchedule === 'function') {
+    unsubscribeSchedule();
+    unsubscribeSchedule = null;
+  }
+  if (typeof unsubscribeUserProfile === 'function') {
+    unsubscribeUserProfile();
+    unsubscribeUserProfile = null;
+  }
+  if (typeof unsubscribeUsersDirectory === 'function') {
+    unsubscribeUsersDirectory();
+    unsubscribeUsersDirectory = null;
+  }
+  if (sessionIntervalId) {
+    clearInterval(sessionIntervalId);
+    sessionIntervalId = null;
+  }
+}
+
+function setAuthError(message = '') {
+  if (!els.authGateErrorBox) return;
+  if (!message) {
+    els.authGateErrorBox.textContent = '';
+    els.authGateErrorBox.classList.add('hidden');
+  } else {
+    els.authGateErrorBox.textContent = message;
+    els.authGateErrorBox.classList.remove('hidden');
+  }
+}
+
+function showAuthGate(errorMessage = '') {
+  detachRealtimeListeners();
+  closeAllModals();
+  currentUser = null;
+  currentUserProfile = null;
+  mindMapData = [];
+  usersDirectory = [];
+
+  els.authenticatedWorkspace?.classList.add('hidden');
+  els.authGateScreen?.classList.remove('hidden');
+  setAuthError(errorMessage);
+  refreshIcons();
+}
+
+function applyRolePermissionsToUi() {
+  const isSuper = isSuperAdminUser();
+  const canAdd = hasPermission('add');
+  const canEdit = hasPermission('edit');
+  const canDuplicate = hasPermission('duplicate');
+  const canDelete = hasPermission('delete');
+
+  els.openUsersModalBtn?.classList.toggle('hidden', !isSuper);
+  els.mobileOpenUsersBtn?.classList.toggle('hidden', !isSuper);
+
+  els.mobileAddCategoryBtn?.classList.toggle('hidden', !canAdd);
+  els.desktopAddCategoryBtn?.classList.toggle('hidden', !canAdd);
+  els.mobileAddBtn?.classList.toggle('hidden', !canAdd);
+  els.desktopAddBtn?.classList.toggle('hidden', !canAdd);
+
+  els.detailDuplicateBtn?.classList.toggle('hidden', !canDuplicate);
+  els.detailEditBtn?.classList.toggle('hidden', !canEdit);
+  els.detailDeleteBtn?.classList.toggle('hidden', !canDelete);
+
+  if (els.authUserSummary) {
+    els.authUserSummary.textContent =
+      currentUserProfile?.displayName ||
+      currentUser?.email ||
+      'حساب مسجل';
+  }
+  if (els.authUserRoleLabel) {
+    els.authUserRoleLabel.textContent = isSuper
+      ? 'المشرف العام (Super Admin)'
+      : 'مشرف (Admin)';
+  }
+}
+
+function showAuthenticatedWorkspace() {
+  els.authGateScreen?.classList.add('hidden');
+  els.authenticatedWorkspace?.classList.remove('hidden');
+  setAuthError('');
+  applyRolePermissionsToUi();
+  updateSessionCountdownDisplay();
+
+  if (sessionIntervalId) clearInterval(sessionIntervalId);
+  sessionIntervalId = setInterval(updateSessionCountdownDisplay, 30000);
+  refreshIcons();
+}
+
+async function expireSessionAndSignOut(
+  noticeMessage = 'انتهت صلاحية الجلسة (24 ساعة). يرجى تسجيل الدخول مرة أخرى.'
+) {
+  clearLocalSession();
+  detachRealtimeListeners();
+  try {
+    if (auth) await signOut(auth);
+  } catch {
+    // Ignore sign-out errors
+  }
+  showAuthGate(noticeMessage);
+}
+
+async function handleManualLogout() {
+  clearLocalSession();
+  detachRealtimeListeners();
+  try {
+    if (auth) await signOut(auth);
+  } catch {
+    // Ignore sign-out errors
+  }
+  if (els.loginPasswordInput) els.loginPasswordInput.value = '';
+  showAuthGate('');
+  showToast('تم تسجيل الخروج بنجاح');
+}
+
+function mapAuthErrorToArabic(err) {
+  const code = err?.code || '';
+  if (code) {
+    console.error('Firebase Auth error:', code, err?.message || '');
+  }
+  if (code === 'auth/configuration-not-found') {
+    return 'خدمة Firebase Authentication غير مفعّلة بعد في مشروع Firebase.\n1) افتح Firebase Console ← Authentication ← اضغط Get started.\n2) من Sign-in method فعّل Email/Password.\n3) من Firestore Database ← Rules انشر قواعد firestore.rules المحدثة.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'تسجيل الدخول بالبريد الإلكتروني وكلمة المرور غير مفعّل في Firebase Console (Authentication ← Sign-in method ← Email/Password).';
+  }
+  if (code === 'auth/admin-restricted-operation') {
+    return 'التسجيل غير متاح حالياً من إعدادات Firebase Authentication. تأكد من تفعيل Email/Password في Firebase Console.';
+  }
+  if (code === 'auth/unauthorized-domain') {
+    return 'هذا النطاق غير مصرح به في Firebase Console (Authentication ← Settings ← Authorized domains).';
+  }
+  if (code === 'auth/invalid-api-key') {
+    return 'مفتاح Firebase API غير صالح في ملف الإعدادات.';
+  }
+  if (
+    code === 'auth/invalid-credential' ||
+    code === 'auth/wrong-password' ||
+    code === 'auth/user-not-found'
+  ) {
+    return 'البريد الإلكتروني أو كلمة المرور غير صحيحة.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'هذا البريد مسجل بالفعل في Firebase Auth. انتقل إلى تبويب "تسجيل الدخول" وأدخل كلمة المرور.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'كلمة المرور ضعيفة جداً (يجب أن تكون 6 أحرف على الأقل).';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'صيغة البريد الإلكتروني غير صالحة.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'تم حظر المحاولات مؤقتاً بسبب كثرة المحاولات الخاطئة. حاول بعد قليل.';
+  }
+  if (code === 'auth/network-request-failed') {
+    return 'تعذر الاتصال بالشبكة. تحقق من الإنترنت وحاول مجدداً.';
+  }
+  return `تعذر إتمام تسجيل الدخول (${code || 'خطأ غير متوقع'}). تأكد من البيانات وإعدادات Firebase.`;
+}
+
+async function resolveAuthenticatedUser(user) {
+  if (!user) {
+    showAuthGate('');
+    return;
+  }
+
+  const session = getValidLocalSession(user.uid);
+  if (!session) {
+    await expireSessionAndSignOut(
+      'انتهت صلاحية الجلسة (24 ساعة) أو يلزم إعادة تسجيل الدخول.'
+    );
+    return;
+  }
+
+  const userRef = doc(db, AUTH_CONFIG.usersCollection, user.uid);
+  let profileData = null;
+
+  try {
+    const snap = await getDoc(userRef);
+    if (snap.exists()) {
+      profileData = snap.data();
+    } else if (isSuperAdminEmail(user.email)) {
+      const bootstrapProfile = {
+        uid: user.uid,
+        email: normalizeEmail(user.email),
+        displayName: 'المشرف العام',
+        role: 'super_admin',
+        isApproved: true,
+        permissions: { ...SUPER_ADMIN_PERMISSIONS },
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      };
+      await setDoc(userRef, bootstrapProfile);
+      const createdSnap = await getDoc(userRef);
+      profileData = createdSnap.exists()
+        ? createdSnap.data()
+        : {
+            ...bootstrapProfile,
+            permissions: { ...SUPER_ADMIN_PERMISSIONS },
+          };
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, `users/${user.uid}`);
+    await expireSessionAndSignOut(
+      'تم التحقق من الهوية، لكن تعذر إنشاء أو قراءة سجل المستخدم في مجموعة users.\nتأكد من نشر قواعد firestore.rules المحدثة في Firestore Database ← Rules ثم أعد تسجيل الدخول.'
+    );
+    return;
+  }
+
+  const isAuthorizedProfile =
+    profileData &&
+    profileData.isApproved === true &&
+    (profileData.role === 'super_admin' || profileData.role === 'admin');
+
+  if (!isAuthorizedProfile) {
+    await expireSessionAndSignOut(
+      'هذا الحساب غير معتمد أو تم إيقافه من قِبل المشرف العام (Super Admin).'
+    );
+    return;
+  }
+
+  currentUser = user;
+  currentUserProfile = profileData;
+  showAuthenticatedWorkspace();
+  subscribeScheduleData();
+  subscribeOwnUserProfile(user.uid);
+}
+
+function subscribeOwnUserProfile(uid) {
+  if (typeof unsubscribeUserProfile === 'function') {
+    unsubscribeUserProfile();
+    unsubscribeUserProfile = null;
+  }
+  const userRef = doc(db, AUTH_CONFIG.usersCollection, uid);
+  unsubscribeUserProfile = onSnapshot(
+    userRef,
+    (snap) => {
+      if (!snap.exists()) {
+        expireSessionAndSignOut(
+          'تم إلغاء صلاحية هذا الحساب من قِبل المشرف العام.'
+        );
+        return;
+      }
+      const nextProfile = snap.data();
+      if (nextProfile.isApproved !== true) {
+        expireSessionAndSignOut(
+          'تم إيقاف هذا الحساب مؤقتاً من قِبل المشرف العام.'
+        );
+        return;
+      }
+      currentUserProfile = nextProfile;
+      applyRolePermissionsToUi();
+      renderApp();
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.GET, `users/${uid}`);
+    }
+  );
+}
+
 // ==================== FIRESTORE CLOUD SYNC ====================
 function isPlaceholderConfig(cfg) {
   if (!cfg) return true;
@@ -1006,7 +1535,20 @@ function isPlaceholderConfig(cfg) {
   );
 }
 
+async function testConnection() {
+  if (!db) return;
+  try {
+    await getDocFromServer(doc(db, 'test', 'connection'));
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('the client is offline')) {
+      console.error('Firebase client is offline. Please check configuration.');
+    }
+  }
+}
+
 async function saveData(successMessage = 'تم الحفظ والمزامنة') {
+  if (!ensureValidSessionOrLogout()) return;
+
   const now = new Date();
   if (els.lastSavedLabel) {
     els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
@@ -1031,142 +1573,159 @@ async function saveData(successMessage = 'تم الحفظ والمزامنة') {
     setSyncStatus('connected', `متصل بالسحابة • ${formatArabicTime(now)}`);
     showToast(successMessage);
   } catch (err) {
-    console.error('Firestore save error:', err);
+    handleFirestoreError(
+      err,
+      OperationType.WRITE,
+      `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
+    );
     setSyncStatus('error', 'خطأ في الحفظ السحابي');
     showStatusAlert(
       'error',
       'تعذر حفظ التعديلات على Firestore',
-      'تم حفظ التغييرات محلياً في المتصفح. تأكد من إعدادات Firestore Security Rules (الملف firestore.rules) ومن اتصالك بالإنترنت.'
+      'تأكد من امتلاك الصلاحية المناسبة ومن نشر قواعد firestore.rules في مشروع Firebase.'
     );
     showToast(`${successMessage} (محلياً)`);
   }
 }
 
-function initCloudDB() {
+function subscribeScheduleData() {
+  if (!db || !scheduleDocRef) return;
+  if (typeof unsubscribeSchedule === 'function') {
+    unsubscribeSchedule();
+    unsubscribeSchedule = null;
+  }
+
+  els.loadingState?.classList.remove('hidden');
+  setSyncStatus('syncing', 'جاري الاتصال بالسحابة...');
+
+  unsubscribeSchedule = onSnapshot(
+    scheduleDocRef,
+    async (snapshot) => {
+      els.loadingState?.classList.add('hidden');
+
+      const data = snapshot.exists() ? snapshot.data() : null;
+      if (
+        !snapshot.exists() ||
+        !Array.isArray(data?.grades) ||
+        data.grades.length === 0
+      ) {
+        if (!isSeeding && isSuperAdminUser()) {
+          isSeeding = true;
+          try {
+            setSyncStatus('syncing', 'جاري تهيئة قاعدة البيانات...');
+            const initialGrades =
+              loadDataFromLocalStorage() ||
+              structuredClone(INITIAL_SCHEDULE_DATA);
+            await setDoc(scheduleDocRef, {
+              grades: initialGrades,
+              updatedAt: serverTimestamp(),
+              version: 1,
+            });
+            mindMapData = initialGrades;
+            saveDataToLocalStorage(mindMapData);
+            renderApp();
+          } catch (seedErr) {
+            handleFirestoreError(
+              seedErr,
+              OperationType.WRITE,
+              `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
+            );
+            mindMapData =
+              loadDataFromLocalStorage() ||
+              structuredClone(INITIAL_SCHEDULE_DATA);
+            setSyncStatus('error', 'تعذر تهيئة Firestore');
+            showStatusAlert(
+              'error',
+              'تعذر الكتابة إلى Firestore',
+              'تحقق من قواعد الأمان (firestore.rules) في لوحة تحكم Firebase.'
+            );
+            renderApp();
+          } finally {
+            isSeeding = false;
+          }
+        } else {
+          mindMapData =
+            loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+          renderApp();
+        }
+        return;
+      }
+
+      mindMapData = data.grades;
+      saveDataToLocalStorage(mindMapData);
+      const updatedDate =
+        data.updatedAt && typeof data.updatedAt.toDate === 'function'
+          ? data.updatedAt.toDate()
+          : new Date();
+      if (els.lastSavedLabel) {
+        els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(updatedDate)}`;
+      }
+      setSyncStatus(
+        'connected',
+        `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`
+      );
+
+      els.dbSyncBadge?.classList.add('ring-2', 'ring-emerald-400/50');
+      setTimeout(() => {
+        els.dbSyncBadge?.classList.remove('ring-2', 'ring-emerald-400/50');
+      }, 700);
+
+      renderApp();
+    },
+    (error) => {
+      handleFirestoreError(
+        error,
+        OperationType.GET,
+        `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
+      );
+      els.loadingState?.classList.add('hidden');
+      if (mindMapData.length === 0) {
+        mindMapData =
+          loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+      }
+      setSyncStatus('error', 'تعذر الاتصال بالسحابة');
+      const isPermission = error?.code === 'permission-denied';
+      showStatusAlert(
+        'error',
+        isPermission
+          ? 'تم رفض الوصول بواسطة Firestore Security Rules'
+          : 'خطأ في الاتصال بـ Firestore',
+        isPermission
+          ? 'تحقق من نشر قواعد firestore.rules المحدثة في مشروع Firebase الخاص بك.'
+          : 'تم عرض البيانات المحفوظة محلياً مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
+      );
+      renderApp();
+    }
+  );
+}
+
+async function initCloudDB() {
   if (isPlaceholderConfig(firebaseConfig)) {
     isCloudConfigured = false;
-    mindMapData =
-      loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
-    setSyncStatus('preview', 'وضع المعاينة (أضف مفاتيح Firebase)');
-    els.lastSavedLabel.textContent = 'آخر تحديث: بيانات محلية';
-    showStatusAlert(
-      'warning',
-      'وضع المعاينة المحلي نشط',
-      'يعمل التطبيق الآن بكامل مزاياه مع الحفظ المحلي. لتفعيل المزامنة السحابية الفورية بين جميع الأجهزة، أضف مفاتيح مشروعك في ملف config.js.'
+    showAuthGate(
+      'إعدادات Firebase غير مكتملة في config.js. يرجى إضافة مفاتيح المشروع.'
     );
-    renderApp();
     return;
   }
 
   try {
     isCloudConfigured = true;
-    els.loadingState.classList.remove('hidden');
-    setSyncStatus('syncing', 'جاري الاتصال بالسحابة...');
-
-    const app = initializeApp(firebaseConfig);
-    db = getFirestore(app);
+    firebaseApp = initializeApp(firebaseConfig);
+    auth = getAuth(firebaseApp);
+    db = getFirestore(firebaseApp);
     scheduleDocRef = doc(db, DB_CONFIG.collectionName, DB_CONFIG.documentId);
 
-    onSnapshot(
-      scheduleDocRef,
-      async (snapshot) => {
-        els.loadingState.classList.add('hidden');
+    await setPersistence(auth, browserLocalPersistence);
+    testConnection();
 
-        const data = snapshot.exists() ? snapshot.data() : null;
-        if (
-          !snapshot.exists() ||
-          !Array.isArray(data?.grades) ||
-          data.grades.length === 0
-        ) {
-          if (!isSeeding) {
-            isSeeding = true;
-            try {
-              setSyncStatus('syncing', 'جاري تهيئة قاعدة البيانات...');
-              const initialGrades =
-                loadDataFromLocalStorage() ||
-                structuredClone(INITIAL_SCHEDULE_DATA);
-              await setDoc(scheduleDocRef, {
-                grades: initialGrades,
-                updatedAt: serverTimestamp(),
-                version: 1,
-              });
-              mindMapData = initialGrades;
-              saveDataToLocalStorage(mindMapData);
-              renderApp();
-            } catch (seedErr) {
-              console.error('Auto-seeding error:', seedErr);
-              mindMapData =
-                loadDataFromLocalStorage() ||
-                structuredClone(INITIAL_SCHEDULE_DATA);
-              setSyncStatus('error', 'تعذر تهيئة Firestore');
-              showStatusAlert(
-                'error',
-                'تعذر الكتابة إلى Firestore',
-                'تحقق من قواعد الأمان (firestore.rules) في لوحة تحكم Firebase.'
-              );
-              renderApp();
-            } finally {
-              isSeeding = false;
-            }
-          }
-          return;
-        }
-
-        mindMapData = data.grades;
-        saveDataToLocalStorage(mindMapData);
-        const updatedDate =
-          data.updatedAt && typeof data.updatedAt.toDate === 'function'
-            ? data.updatedAt.toDate()
-            : new Date();
-        els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(updatedDate)}`;
-        setSyncStatus(
-          'connected',
-          `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`
-        );
-
-        // Pulse sync badge briefly on real-time updates
-        els.dbSyncBadge.classList.add('ring-2', 'ring-emerald-400/50');
-        setTimeout(() => {
-          els.dbSyncBadge.classList.remove('ring-2', 'ring-emerald-400/50');
-        }, 700);
-
-        renderApp();
-      },
-      (error) => {
-        console.error('Firestore onSnapshot error:', error);
-        els.loadingState.classList.add('hidden');
-        if (mindMapData.length === 0) {
-          mindMapData =
-            loadDataFromLocalStorage() ||
-            structuredClone(INITIAL_SCHEDULE_DATA);
-        }
-        setSyncStatus('error', 'تعذر الاتصال بالسحابة');
-        const isPermission = error?.code === 'permission-denied';
-        showStatusAlert(
-          'error',
-          isPermission
-            ? 'تم رفض الوصول بواسطة Firestore Security Rules'
-            : 'خطأ في الاتصال بـ Firestore',
-          isPermission
-            ? 'تحقق من نشر قواعد firestore.rules في مشروع Firebase الخاص بك للسماح بالقراءة والكتابة على schedules/main_schedule.'
-            : 'تم عرض البيانات المحفوظة محلياً مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
-        );
-        renderApp();
-      }
-    );
+    onAuthStateChanged(auth, async (user) => {
+      if (isAuthSubmitting) return;
+      await resolveAuthenticatedUser(user);
+    });
   } catch (initErr) {
     console.error('Firebase init error:', initErr);
-    els.loadingState.classList.add('hidden');
     isCloudConfigured = false;
-    mindMapData =
-      loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
-    setSyncStatus('error', 'خطأ في تهيئة Firebase');
-    showStatusAlert(
-      'error',
-      'إعدادات Firebase غير صالحة',
-      'تأكد من صحة القيم في ملف config.js.'
-    );
-    renderApp();
+    showAuthGate('تعذر تهيئة Firebase Authentication. تأكد من صحة ملف config.js.');
   }
 }
 
@@ -1187,6 +1746,7 @@ function closeAllModals() {
   els.categoryModal?.classList.add('hidden');
   els.gradeModal?.classList.add('hidden');
   els.confirmModal?.classList.add('hidden');
+  closeUsersModal();
 }
 
 function openDetailModal(gradeId, categoryId, itemIndex) {
@@ -1327,6 +1887,11 @@ function openFormModal({
   categoryId = null,
   itemIndex = null,
 } = {}) {
+  const requiredPerm = mode === 'edit' ? 'edit' : 'add';
+  if (!hasPermission(requiredPerm)) {
+    showToast('ليس لديك صلاحية تنفيذ هذا الإجراء');
+    return;
+  }
   if (mindMapData.length === 0) return;
 
   const defaultGradeId =
@@ -1415,6 +1980,11 @@ function openCategoryModal({
   gradeId = null,
   categoryId = null,
 } = {}) {
+  const requiredPerm = mode === 'edit' ? 'edit' : 'add';
+  if (!hasPermission(requiredPerm)) {
+    showToast('ليس لديك صلاحية تنفيذ هذا الإجراء');
+    return;
+  }
   if (mindMapData.length === 0) return;
 
   const defaultGradeId =
@@ -1495,6 +2065,10 @@ function openEditCategoryModal(gradeId, categoryId) {
 }
 
 function openEditGradeModal(gradeId) {
+  if (!hasPermission('grades')) {
+    showToast('ليس لديك صلاحية تعديل بيانات الصف');
+    return;
+  }
   const grade = findGrade(gradeId);
   if (!grade) return;
 
@@ -1516,6 +2090,10 @@ function openConfirmModal({ title, message, actionText = 'تأكيد', onConfirm
 
 // ==================== CRUD ACTIONS ====================
 async function duplicateItem(gradeId, categoryId, itemIndex) {
+  if (!hasPermission('duplicate')) {
+    showToast('ليس لديك صلاحية تكرار البنود');
+    return;
+  }
   if (isDuplicating) return;
 
   const numericIndex = Number(itemIndex);
@@ -1563,6 +2141,10 @@ async function duplicateItem(gradeId, categoryId, itemIndex) {
 }
 
 function deleteItem(gradeId, categoryId, itemIndex) {
+  if (!hasPermission('delete')) {
+    showToast('ليس لديك صلاحية حذف البنود');
+    return;
+  }
   const grade = findGrade(gradeId);
   const cat = findCategory(grade, categoryId);
   const item = cat?.items?.[itemIndex];
@@ -1574,6 +2156,7 @@ function deleteItem(gradeId, categoryId, itemIndex) {
     actionText: 'حذف',
     onConfirm: async () => {
       cat.items.splice(itemIndex, 1);
+      detailTarget = null;
       els.detailModal.classList.add('hidden');
       await saveData('تم حذف البند بنجاح');
     },
@@ -1581,6 +2164,10 @@ function deleteItem(gradeId, categoryId, itemIndex) {
 }
 
 function deleteCategory(gradeId, categoryId) {
+  if (!hasPermission('delete')) {
+    showToast('ليس لديك صلاحية حذف الأقسام');
+    return;
+  }
   const grade = findGrade(gradeId);
   const cat = findCategory(grade, categoryId);
   if (!grade || !cat) return;
@@ -1604,6 +2191,303 @@ function deleteCategory(gradeId, categoryId) {
       saveUiState();
       els.categoryModal.classList.add('hidden');
       await saveData('تم حذف القسم بنجاح');
+    },
+  });
+}
+
+// ==================== SUPER ADMIN USERS MANAGEMENT ====================
+function renderUsersDirectory() {
+  if (!els.usersListContainer) return;
+  if (els.usersCountLabel) {
+    els.usersCountLabel.textContent = `${usersDirectory.length} حساب`;
+  }
+
+  if (usersDirectory.length === 0) {
+    els.usersListContainer.innerHTML = `
+      <div class="p-6 text-center text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+        لا توجد حسابات مشرفين مضافة بعد. استخدم النموذج أعلاه لإضافة أول مشرف.
+      </div>
+    `;
+    return;
+  }
+
+  els.usersListContainer.innerHTML = usersDirectory
+    .map((u) => {
+      const isSelf = currentUser && u.uid === currentUser.uid;
+      const isSuperRow = u.role === 'super_admin' || isSuperAdminEmail(u.email);
+      const perms = u.permissions || DEFAULT_ADMIN_PERMISSIONS;
+      const approved = u.isApproved === true;
+
+      const permTogglesHtml = PERMISSION_DEFINITIONS.map((p) => {
+        const checked = isSuperRow ? true : Boolean(perms[p.key]);
+        const disabledAttr = isSuperRow ? 'disabled' : '';
+        return `
+          <label class="min-h-[36px] inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/70 text-xs font-semibold ${
+            isSuperRow ? 'opacity-60 cursor-not-allowed' : 'cursor-pointer'
+          }">
+            <input
+              type="checkbox"
+              data-user-perm="${escapeHtml(p.key)}"
+              data-user-uid="${escapeHtml(u.uid)}"
+              ${checked ? 'checked' : ''}
+              ${disabledAttr}
+              class="w-3.5 h-3.5 accent-indigo-600 rounded"
+            />
+            <span>${escapeHtml(p.label)}</span>
+          </label>
+        `;
+      }).join('');
+
+      return `
+        <div class="p-4 bg-white dark:bg-slate-900 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="min-w-0 space-y-0.5">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="font-extrabold text-sm text-slate-900 dark:text-white">${escapeHtml(u.displayName || 'مستخدم')}</span>
+                <span class="text-xs font-bold ${
+                  isSuperRow
+                    ? 'text-indigo-600 dark:text-indigo-400'
+                    : approved
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : 'text-rose-600 dark:text-rose-400'
+                }">
+                  ${isSuperRow ? 'Super Admin' : approved ? 'مشرف معتمد' : 'حساب موقوف'}
+                </span>
+              </div>
+              <p class="text-xs text-slate-500 dark:text-slate-400" dir="ltr">${escapeHtml(u.email || '')}</p>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+              ${
+                isSuperRow || isSelf
+                  ? `<span class="text-xs font-bold text-slate-400 dark:text-slate-500">محمي (المشرف العام)</span>`
+                  : `
+                <button
+                  type="button"
+                  data-action="toggle-user-approval"
+                  data-user-uid="${escapeHtml(u.uid)}"
+                  data-next-approved="${approved ? 'false' : 'true'}"
+                  class="min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-bold border transition ${
+                    approved
+                      ? 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border-amber-200 dark:border-amber-800 hover:bg-amber-100'
+                      : 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-800 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800 hover:bg-emerald-100'
+                  }"
+                >
+                  ${approved ? 'إيقاف الحساب' : 'اعتماد الحساب'}
+                </button>
+                <button
+                  type="button"
+                  data-action="delete-user-record"
+                  data-user-uid="${escapeHtml(u.uid)}"
+                  data-user-name="${escapeHtml(u.displayName || u.email || 'المستخدم')}"
+                  class="min-h-[36px] inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-rose-50 dark:bg-rose-950/40 hover:bg-rose-100 text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 text-xs font-bold transition"
+                >
+                  <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
+                  <span>حذف</span>
+                </button>
+              `
+              }
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-2">
+            ${permTogglesHtml}
+          </div>
+        </div>
+      `;
+    })
+    .join('');
+
+  refreshIcons();
+}
+
+function openUsersModal() {
+  if (!isSuperAdminUser()) {
+    showToast('هذه اللوحة متاحة للمشرف العام فقط');
+    return;
+  }
+  if (!ensureValidSessionOrLogout()) return;
+
+  els.usersModal?.classList.remove('hidden');
+  if (typeof unsubscribeUsersDirectory === 'function') {
+    unsubscribeUsersDirectory();
+  }
+
+  const usersQuery = query(
+    collection(db, AUTH_CONFIG.usersCollection),
+    orderBy('createdAt', 'asc'),
+    limit(100)
+  );
+
+  unsubscribeUsersDirectory = onSnapshot(
+    usersQuery,
+    (snap) => {
+      usersDirectory = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+      renderUsersDirectory();
+    },
+    (err) => {
+      handleFirestoreError(err, OperationType.LIST, AUTH_CONFIG.usersCollection);
+      showToast('تعذر تحميل قائمة المستخدمين');
+    }
+  );
+  refreshIcons();
+}
+
+function closeUsersModal() {
+  els.usersModal?.classList.add('hidden');
+  if (typeof unsubscribeUsersDirectory === 'function') {
+    unsubscribeUsersDirectory();
+    unsubscribeUsersDirectory = null;
+  }
+}
+
+async function createAdminAccount(e) {
+  e.preventDefault();
+  if (!isSuperAdminUser() || !ensureValidSessionOrLogout() || isCreatingAdmin) {
+    return;
+  }
+
+  const displayName = els.newAdminNameInput?.value.trim() || '';
+  const email = normalizeEmail(els.newAdminEmailInput?.value || '');
+  const password = els.newAdminPasswordInput?.value || '';
+  const isApproved = Boolean(els.newAdminApprovedInput?.checked);
+
+  if (!displayName || !email || password.length < 6) {
+    showToast('يرجى إدخال الاسم والبريد وكلمة مرور من 6 أحرف على الأقل');
+    return;
+  }
+  if (isSuperAdminEmail(email)) {
+    showToast('لا يمكن إنشاء مشرف عادي ببريد المشرف العام');
+    return;
+  }
+
+  const permissions = {
+    add: Boolean(els.newAdminPermAdd?.checked),
+    edit: Boolean(els.newAdminPermEdit?.checked),
+    duplicate: Boolean(els.newAdminPermDuplicate?.checked),
+    delete: Boolean(els.newAdminPermDelete?.checked),
+    grades: Boolean(els.newAdminPermGrades?.checked),
+  };
+
+  isCreatingAdmin = true;
+  if (els.createAdminSubmitBtn) els.createAdminSubmitBtn.disabled = true;
+
+  let secondaryApp = null;
+  let secondaryAuth = null;
+
+  try {
+    secondaryApp = initializeApp(firebaseConfig, `adminCreator-${Date.now()}`);
+    secondaryAuth = getAuth(secondaryApp);
+    await setPersistence(secondaryAuth, inMemoryPersistence);
+
+    const cred = await createUserWithEmailAndPassword(
+      secondaryAuth,
+      email,
+      password
+    );
+    const newUid = cred.user.uid;
+
+    await setDoc(doc(db, AUTH_CONFIG.usersCollection, newUid), {
+      uid: newUid,
+      email,
+      displayName: displayName.slice(0, 100),
+      role: 'admin',
+      isApproved,
+      permissions,
+      createdBy: currentUser.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+
+    els.createAdminForm?.reset();
+    if (els.newAdminApprovedInput) els.newAdminApprovedInput.checked = true;
+    showToast('تم إنشاء حساب المشرف وصلاحياته بنجاح');
+  } catch (err) {
+    const code = err?.code || '';
+    if (code === 'auth/email-already-in-use') {
+      showToast('هذا البريد الإلكتروني مسجل مسبقاً في Firebase Auth');
+    } else if (code === 'auth/weak-password') {
+      showToast('كلمة المرور يجب أن تكون 6 أحرف على الأقل');
+    } else {
+      handleFirestoreError(err, OperationType.CREATE, AUTH_CONFIG.usersCollection);
+      showToast('تعذر إنشاء الحساب. تحقق من البيانات والصلاحيات');
+    }
+  } finally {
+    try {
+      if (secondaryAuth) await signOut(secondaryAuth);
+      if (secondaryApp) await deleteApp(secondaryApp);
+    } catch {
+      // Ignore secondary app cleanup errors
+    }
+    isCreatingAdmin = false;
+    if (els.createAdminSubmitBtn) els.createAdminSubmitBtn.disabled = false;
+  }
+}
+
+async function toggleAdminApproval(targetUid, nextApproved) {
+  if (!isSuperAdminUser() || !ensureValidSessionOrLogout()) return;
+  if (!targetUid || targetUid === currentUser?.uid) return;
+
+  try {
+    await updateDoc(doc(db, AUTH_CONFIG.usersCollection, targetUid), {
+      isApproved: Boolean(nextApproved),
+      updatedAt: serverTimestamp(),
+    });
+    showToast(
+      nextApproved ? 'تم اعتماد الحساب للسماح بالدخول' : 'تم إيقاف الحساب بنجاح'
+    );
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `${AUTH_CONFIG.usersCollection}/${targetUid}`
+    );
+    showToast('تعذر تحديث حالة الحساب');
+  }
+}
+
+async function toggleAdminPermission(targetUid, permKey, nextVal) {
+  if (!isSuperAdminUser() || !ensureValidSessionOrLogout()) return;
+  if (!targetUid || !PERMISSION_DEFINITIONS.some((p) => p.key === permKey)) {
+    return;
+  }
+
+  try {
+    await updateDoc(doc(db, AUTH_CONFIG.usersCollection, targetUid), {
+      [`permissions.${permKey}`]: Boolean(nextVal),
+      updatedAt: serverTimestamp(),
+    });
+    showToast('تم تحديث الصلاحية بنجاح');
+  } catch (err) {
+    handleFirestoreError(
+      err,
+      OperationType.UPDATE,
+      `${AUTH_CONFIG.usersCollection}/${targetUid}`
+    );
+    showToast('تعذر تحديث الصلاحية');
+  }
+}
+
+function deleteAdminRecord(targetUid, userName) {
+  if (!isSuperAdminUser() || !ensureValidSessionOrLogout()) return;
+  if (!targetUid || targetUid === currentUser?.uid) return;
+
+  openConfirmModal({
+    title: 'حذف حساب المشرف',
+    message: `هل أنت متأكد من حذف صلاحية "${userName}"؟ سيتم طرده فوراً ومنعه من الدخول أو قراءة وتعديل أي بيانات.`,
+    actionText: 'حذف الحساب',
+    onConfirm: async () => {
+      try {
+        await deleteDoc(doc(db, AUTH_CONFIG.usersCollection, targetUid));
+        showToast('تم حذف الحساب وإلغاء جميع صلاحياته بنجاح');
+      } catch (err) {
+        handleFirestoreError(
+          err,
+          OperationType.DELETE,
+          `${AUTH_CONFIG.usersCollection}/${targetUid}`
+        );
+        showToast('تعذر حذف سجل المستخدم');
+      }
     },
   });
 }
@@ -1789,9 +2673,85 @@ function bindEvents() {
         e.stopPropagation();
         openEditGradeModal(gradeId);
         break;
+      case 'toggle-user-approval': {
+        e.preventDefault();
+        e.stopPropagation();
+        const uid = actionEl.getAttribute('data-user-uid');
+        const nextApproved =
+          actionEl.getAttribute('data-next-approved') === 'true';
+        await toggleAdminApproval(uid, nextApproved);
+        break;
+      }
+      case 'delete-user-record': {
+        e.preventDefault();
+        e.stopPropagation();
+        const uid = actionEl.getAttribute('data-user-uid');
+        const userName = actionEl.getAttribute('data-user-name') || 'المستخدم';
+        deleteAdminRecord(uid, userName);
+        break;
+      }
       default:
         break;
     }
+  });
+
+  // Auth Gate Listeners
+  els.loginThemeBtn?.addEventListener('click', toggleTheme);
+  els.toggleLoginPasswordBtn?.addEventListener('click', () => {
+    if (!els.loginPasswordInput) return;
+    const isPass = els.loginPasswordInput.type === 'password';
+    els.loginPasswordInput.type = isPass ? 'text' : 'password';
+  });
+
+  els.authLoginForm?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!auth || isAuthSubmitting) return;
+
+    const email = normalizeEmail(els.loginEmailInput?.value || '');
+    const password = els.loginPasswordInput?.value || '';
+    setAuthError('');
+
+    if (!email || password.length < 6) {
+      setAuthError('يرجى إدخال بريد إلكتروني صحيح وكلمة مرور من 6 أحرف على الأقل.');
+      return;
+    }
+
+    isAuthSubmitting = true;
+    if (els.authSubmitBtn) els.authSubmitBtn.disabled = true;
+
+    try {
+      const cred = await signInWithEmailAndPassword(auth, email, password);
+      startLocalSession(cred.user);
+      await resolveAuthenticatedUser(cred.user);
+      if (els.loginPasswordInput) els.loginPasswordInput.value = '';
+    } catch (err) {
+      setAuthError(mapAuthErrorToArabic(err));
+    } finally {
+      isAuthSubmitting = false;
+      if (els.authSubmitBtn) els.authSubmitBtn.disabled = false;
+    }
+  });
+
+  // Users Management Modal Listeners
+  els.openUsersModalBtn?.addEventListener('click', openUsersModal);
+  els.mobileOpenUsersBtn?.addEventListener('click', openUsersModal);
+  els.closeUsersX?.addEventListener('click', closeUsersModal);
+  els.closeUsersBtn?.addEventListener('click', closeUsersModal);
+  els.createAdminForm?.addEventListener('submit', createAdminAccount);
+  els.usersListContainer?.addEventListener('change', async (e) => {
+    const input = e.target;
+    if (!(input instanceof HTMLInputElement)) return;
+    const permKey = input.getAttribute('data-user-perm');
+    const uid = input.getAttribute('data-user-uid');
+    if (!permKey || !uid) return;
+    await toggleAdminPermission(uid, permKey, input.checked);
+  });
+
+  // Logout & 24h Session Focus Check
+  els.logoutBtn?.addEventListener('click', handleManualLogout);
+  els.mobileLogoutBtn?.addEventListener('click', handleManualLogout);
+  window.addEventListener('focus', () => {
+    if (currentUser) updateSessionCountdownDisplay();
   });
 
   // Theme toggles
@@ -1907,6 +2867,12 @@ function bindEvents() {
 
   els.itemForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!ensureValidSessionOrLogout()) return;
+    const requiredPerm = editingTarget ? 'edit' : 'add';
+    if (!hasPermission(requiredPerm)) {
+      showToast('ليس لديك صلاحية تنفيذ هذا الإجراء');
+      return;
+    }
     const targetGradeId = els.formGradeSelect.value;
     const targetCategoryId = els.formCategorySelect.value;
     const title = els.formItemTitle.value.trim();
@@ -2005,6 +2971,12 @@ function bindEvents() {
   );
   els.categoryForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!ensureValidSessionOrLogout()) return;
+    const requiredPerm = editingCategoryTarget ? 'edit' : 'add';
+    if (!hasPermission(requiredPerm)) {
+      showToast('ليس لديك صلاحية تنفيذ هذا الإجراء');
+      return;
+    }
     const targetGradeId = els.categoryGradeSelect.value;
     const title = els.categoryTitleInput.value.trim();
     const details = els.categoryDetailsInput.value.trim();
@@ -2087,6 +3059,11 @@ function bindEvents() {
   );
   els.gradeForm.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (!ensureValidSessionOrLogout()) return;
+    if (!hasPermission('grades')) {
+      showToast('ليس لديك صلاحية تعديل بيانات الصف');
+      return;
+    }
     if (!editingGradeId) return;
     const newTitle = els.gradeTitleInput.value.trim();
     const newShortTitle = els.gradeShortTitleInput.value.trim();
@@ -2122,10 +3099,15 @@ function bindEvents() {
     els.categoryModal,
     els.gradeModal,
     els.confirmModal,
+    els.usersModal,
   ].forEach((modal) => {
     modal?.addEventListener('click', (e) => {
       if (e.target === modal) {
         if (modal === els.detailModal) detailTarget = null;
+        if (modal === els.usersModal) {
+          closeUsersModal();
+          return;
+        }
         modal.classList.add('hidden');
       }
     });

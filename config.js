@@ -12,3 +12,10 @@ export const DB_CONFIG = {
   collectionName: "schedules",
   documentId: "main_schedule"
 };
+
+export const AUTH_CONFIG = {
+  superAdminEmail: "mazensamer166@gmail.com",
+  usersCollection: "users",
+  sessionTtlMs: 24 * 60 * 60 * 1000
+};
+

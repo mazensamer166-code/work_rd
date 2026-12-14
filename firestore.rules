@@ -1,10 +1,139 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isBootstrapSuperAdminEmail() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'mazensamer166@gmail.com';
+    }
+
+    function userDocPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function hasUserDoc() {
+      return isSignedIn() && exists(userDocPath(request.auth.uid));
+    }
+
+    function currentUserData() {
+      return get(userDocPath(request.auth.uid)).data;
+    }
+
+    function isSuperAdmin() {
+      return isSignedIn() && (
+        isBootstrapSuperAdminEmail() ||
+        (hasUserDoc() && currentUserData().role == 'super_admin' && currentUserData().isApproved == true)
+      );
+    }
+
+    function isApprovedUser() {
+      return isSuperAdmin() || (
+        isSignedIn() &&
+        hasUserDoc() &&
+        currentUserData().isApproved == true &&
+        (currentUserData().role == 'admin' || currentUserData().role == 'super_admin')
+      );
+    }
+
+    function hasPermission(perm) {
+      return isSuperAdmin() || (
+        isApprovedUser() &&
+        currentUserData().permissions is map &&
+        currentUserData().permissions[perm] == true
+      );
+    }
+
+    function isValidPermissionsMap(perms) {
+      return perms is map
+        && perms.keys().hasAll(['add', 'edit', 'duplicate', 'delete', 'grades'])
+        && perms.keys().hasOnly(['add', 'edit', 'duplicate', 'delete', 'grades'])
+        && perms.add is bool
+        && perms.edit is bool
+        && perms.duplicate is bool
+        && perms.delete is bool
+        && perms.grades is bool;
+    }
+
+    function isValidUserDoc(data, targetUid) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'isApproved', 'permissions', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'isApproved', 'permissions', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == targetUid && data.uid.size() > 0 && data.uid.size() <= 128
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && (data.role == 'super_admin' || data.role == 'admin')
+        && data.isApproved is bool
+        && isValidPermissionsMap(data.permissions)
+        && (!('createdBy' in data) || (data.createdBy is string && data.createdBy.size() <= 128))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isSuperAdmin() || (isSignedIn() && request.auth.uid == userId));
+      allow list: if isSuperAdmin();
+      allow create: if isValidId(userId)
+        && isValidUserDoc(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isBootstrapSuperAdminEmail()
+            && request.auth.uid == userId
+            && incoming().role == 'super_admin'
+            && incoming().isApproved == true
+          )
+        );
+      allow update: if isValidId(userId)
+        && isSuperAdmin()
+        && isValidUserDoc(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && !(userId == request.auth.uid && (incoming().role != 'super_admin' || incoming().isApproved != true));
+      allow delete: if isValidId(userId)
+        && isSuperAdmin()
+        && userId != request.auth.uid;
+    }
+
     match /schedules/{docId} {
-      allow read: if true;
-      allow write: if docId == 'main_schedule'
-                   && request.resource.data.grades is list;
+      allow get: if docId == 'main_schedule' && isApprovedUser();
+      allow list: if false;
+      allow create, update: if docId == 'main_schedule'
+        && incoming().keys().hasAll(['grades', 'updatedAt', 'version'])
+        && incoming().keys().hasOnly(['grades', 'updatedAt', 'version'])
+        && incoming().grades is list
+        && incoming().version is int
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin() ||
+          (
+            isApprovedUser() &&
+            (hasPermission('add') || hasPermission('edit') || hasPermission('duplicate') || hasPermission('delete') || hasPermission('grades'))
+          )
+        );
+      allow delete: if false;
     }
   }
 }
