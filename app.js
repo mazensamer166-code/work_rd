@@ -222,6 +222,7 @@ const els = {
   detailTitle: document.getElementById('detailTitle'),
   detailBody: document.getElementById('detailBody'),
   detailBadges: document.getElementById('detailBadges'),
+  detailDuplicateBtn: document.getElementById('detailDuplicateBtn'),
   detailEditBtn: document.getElementById('detailEditBtn'),
   detailDeleteBtn: document.getElementById('detailDeleteBtn'),
   closeDetailX: document.getElementById('closeDetailX'),
@@ -1443,6 +1444,33 @@ function openConfirmModal({ title, message, actionText = 'تأكيد', onConfirm
 }
 
 // ==================== CRUD ACTIONS ====================
+async function duplicateItem(gradeId, categoryId, itemIndex) {
+  const grade = findGrade(gradeId);
+  const cat = findCategory(grade, categoryId);
+  const item = cat?.items?.[itemIndex];
+  if (!grade || !cat || !item) return;
+
+  const duplicatedItem = {
+    title: typeof item.title === 'string' ? item.title : '',
+    details: typeof item.details === 'string' ? item.details : '',
+    badges: Array.isArray(item.badges)
+      ? item.badges.map((b) => ({
+          text: typeof b?.text === 'string' ? b.text : '',
+          type: typeof b?.type === 'string' ? b.type : 'neutral',
+        }))
+      : [],
+    pinned: Boolean(item.pinned),
+  };
+
+  cat.items.splice(itemIndex + 1, 0, duplicatedItem);
+  delete uiState.collapsedCategories[categoryId];
+  saveUiState();
+
+  detailTarget = null;
+  els.detailModal.classList.add('hidden');
+  await saveData('تم تكرار البند بنجاح');
+}
+
 function deleteItem(gradeId, categoryId, itemIndex) {
   const grade = findGrade(gradeId);
   const cat = findCategory(grade, categoryId);
@@ -1585,6 +1613,7 @@ window.openEditModal = (gradeId, categoryId, itemIndex) =>
   openFormModal({ mode: 'edit', gradeId, categoryId, itemIndex });
 window.openAddForCategory = (gradeId, categoryId) =>
   openFormModal({ mode: 'add', gradeId, categoryId });
+window.duplicateItem = duplicateItem;
 window.deleteItem = deleteItem;
 window.openAddCategoryModal = openAddCategoryModal;
 window.openEditCategoryModal = openEditCategoryModal;
@@ -1660,6 +1689,16 @@ function bindEvents() {
   els.closeDetailBtn.addEventListener('click', () =>
     els.detailModal.classList.add('hidden')
   );
+  if (els.detailDuplicateBtn) {
+    els.detailDuplicateBtn.addEventListener('click', async () => {
+      if (!detailTarget) return;
+      await duplicateItem(
+        detailTarget.gradeId,
+        detailTarget.categoryId,
+        detailTarget.itemIndex
+      );
+    });
+  }
   els.detailEditBtn.addEventListener('click', () => {
     if (!detailTarget) return;
     els.detailModal.classList.add('hidden');
