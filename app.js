@@ -6,8 +6,8 @@ import {
   setDoc,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { firebaseConfig, DB_CONFIG } from './config.js';
-import { INITIAL_SCHEDULE_DATA } from './seed-data.js';
+import { firebaseConfig, DB_CONFIG } from './config.js?v=20261214b';
+import { INITIAL_SCHEDULE_DATA } from './seed-data.js?v=20261214b';
 
 // ==================== CONSTANTS & THEMES ====================
 const UI_STORAGE_KEY = 'study_schedule_ui_state_v1';
@@ -113,6 +113,7 @@ let detailTarget = null; // { gradeId, categoryId, itemIndex } | null
 let confirmCallback = null;
 let toastTimer = null;
 let hasInitialCollapsed = false;
+let isDuplicating = false;
 
 function loadUiState() {
   const prefersDark =
@@ -296,6 +297,34 @@ function escapeHtml(str = '') {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+function generateUniqueId(prefix = 'item') {
+  if (
+    typeof crypto !== 'undefined' &&
+    typeof crypto.randomUUID === 'function'
+  ) {
+    return `${prefix}-${crypto.randomUUID()}`;
+  }
+  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sanitizeForFirestore(value) {
+  if (Array.isArray(value)) {
+    return value
+      .filter((entry) => entry !== undefined)
+      .map((entry) => sanitizeForFirestore(entry));
+  }
+  if (value && typeof value === 'object') {
+    const clean = {};
+    for (const [k, v] of Object.entries(value)) {
+      if (v !== undefined) {
+        clean[k] = sanitizeForFirestore(v);
+      }
+    }
+    return clean;
+  }
+  return value;
 }
 
 function normalizeArabic(text = '') {
@@ -681,7 +710,10 @@ function renderMindMap(filteredGrades) {
 
               return `
                 <div
-                  onclick="window.openItemModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
+                  data-action="open-item"
+                  data-grade-id="${escapeHtml(grade.id)}"
+                  data-category-id="${escapeHtml(cat.id)}"
+                  data-item-index="${origIdx}"
                   class="group relative mr-5 sm:mr-7 bg-white dark:bg-slate-900/95 border ${
                     item.pinned
                       ? 'border-amber-300/90 dark:border-amber-700/80 ring-1 ring-amber-400/25'
@@ -689,7 +721,7 @@ function renderMindMap(filteredGrades) {
                   } ${theme.itemHover} rounded-xl p-3.5 shadow-sm hover:shadow-md transition-all cursor-pointer"
                 >
                   <!-- Horizontal branch connector -->
-                  <span class="hidden sm:block absolute -right-5 top-5 w-5 h-0.5 bg-current ${theme.treeColor} opacity-25"></span>
+                  <span class="hidden sm:block absolute -right-5 top-5 w-5 h-0.5 bg-current ${theme.treeColor} opacity-25 pointer-events-none"></span>
 
                   <div class="flex items-start justify-between gap-2">
                     <div class="flex flex-wrap items-center gap-1.5 min-w-0">
@@ -702,22 +734,42 @@ function renderMindMap(filteredGrades) {
                         ${highlightArabicText(item.title, searchQuery)}
                       </h4>
                     </div>
-                    <div class="flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 transition-opacity">
+                    <div class="flex items-center gap-1 shrink-0 sm:opacity-0 sm:group-hover:opacity-100 focus-within:opacity-100 transition-opacity">
+                      <button
+                        type="button"
+                        title="تكرار البند"
+                        aria-label="تكرار البند"
+                        data-action="duplicate-item"
+                        data-grade-id="${escapeHtml(grade.id)}"
+                        data-category-id="${escapeHtml(cat.id)}"
+                        data-item-index="${origIdx}"
+                        class="p-1.5 rounded-lg text-slate-400 hover:text-sky-600 dark:hover:text-sky-400 hover:bg-sky-50 dark:hover:bg-sky-950/60 transition"
+                      >
+                        <i data-lucide="copy-plus" class="w-3.5 h-3.5 pointer-events-none"></i>
+                      </button>
                       <button
                         type="button"
                         title="تعديل البند"
-                        onclick="event.stopPropagation(); window.openEditModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
+                        aria-label="تعديل البند"
+                        data-action="edit-item"
+                        data-grade-id="${escapeHtml(grade.id)}"
+                        data-category-id="${escapeHtml(cat.id)}"
+                        data-item-index="${origIdx}"
                         class="p-1.5 rounded-lg text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 transition"
                       >
-                        <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                        <i data-lucide="pencil" class="w-3.5 h-3.5 pointer-events-none"></i>
                       </button>
                       <button
                         type="button"
                         title="حذف البند"
-                        onclick="event.stopPropagation(); window.deleteItem('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}', ${origIdx})"
+                        aria-label="حذف البند"
+                        data-action="delete-item"
+                        data-grade-id="${escapeHtml(grade.id)}"
+                        data-category-id="${escapeHtml(cat.id)}"
+                        data-item-index="${origIdx}"
                         class="p-1.5 rounded-lg text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition"
                       >
-                        <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                        <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
                       </button>
                     </div>
                   </div>
@@ -743,7 +795,8 @@ function renderMindMap(filteredGrades) {
                 : 'border-slate-200/80 dark:border-slate-800'
             } overflow-hidden bg-slate-50/50 dark:bg-slate-900/40">
               <div
-                onclick="window.toggleCategory('${escapeHtml(cat.id)}')"
+                data-action="toggle-category"
+                data-category-id="${escapeHtml(cat.id)}"
                 class="flex items-center justify-between gap-2 px-3.5 py-2.5 ${theme.catBg} cursor-pointer select-none transition"
               >
                 <div class="flex items-center gap-2 min-w-0">
@@ -767,28 +820,37 @@ function renderMindMap(filteredGrades) {
                   <button
                     type="button"
                     title="إضافة بند لهذا القسم"
-                    onclick="event.stopPropagation(); window.openAddForCategory('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
+                    aria-label="إضافة بند لهذا القسم"
+                    data-action="add-item-cat"
+                    data-grade-id="${escapeHtml(grade.id)}"
+                    data-category-id="${escapeHtml(cat.id)}"
                     class="p-1.5 rounded-lg text-slate-500 hover:text-indigo-600 dark:text-slate-400 dark:hover:text-indigo-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
                   >
-                    <i data-lucide="plus" class="w-3.5 h-3.5"></i>
+                    <i data-lucide="plus" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
                   <button
                     type="button"
                     title="تعديل القسم"
-                    onclick="event.stopPropagation(); window.openEditCategoryModal('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
+                    aria-label="تعديل القسم"
+                    data-action="edit-category"
+                    data-grade-id="${escapeHtml(grade.id)}"
+                    data-category-id="${escapeHtml(cat.id)}"
                     class="p-1.5 rounded-lg text-slate-500 hover:text-violet-600 dark:text-slate-400 dark:hover:text-violet-400 hover:bg-white/70 dark:hover:bg-slate-800 transition"
                   >
-                    <i data-lucide="edit-3" class="w-3.5 h-3.5"></i>
+                    <i data-lucide="edit-3" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
                   <button
                     type="button"
                     title="حذف القسم"
-                    onclick="event.stopPropagation(); window.deleteCategory('${escapeHtml(grade.id)}', '${escapeHtml(cat.id)}')"
+                    aria-label="حذف القسم"
+                    data-action="delete-category"
+                    data-grade-id="${escapeHtml(grade.id)}"
+                    data-category-id="${escapeHtml(cat.id)}"
                     class="p-1.5 rounded-lg text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 hover:bg-rose-50/80 dark:hover:bg-rose-950/60 transition"
                   >
-                    <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                    <i data-lucide="trash-2" class="w-3.5 h-3.5 pointer-events-none"></i>
                   </button>
-                  <span class="p-1 text-slate-500 dark:text-slate-400 transition-transform duration-200 ${
+                  <span class="p-1 text-slate-500 dark:text-slate-400 transition-transform duration-200 pointer-events-none ${
                     isCollapsed ? 'rotate-90' : 'rotate-0'
                   }">
                     <i data-lucide="chevron-down" class="w-4 h-4"></i>
@@ -857,18 +919,22 @@ function renderMindMap(filteredGrades) {
               <button
                 type="button"
                 title="إضافة قسم جديد لهذا الصف"
-                onclick="window.openAddCategoryModal('${escapeHtml(grade.id)}')"
+                aria-label="إضافة قسم جديد لهذا الصف"
+                data-action="add-category-grade"
+                data-grade-id="${escapeHtml(grade.id)}"
                 class="p-1.5 rounded-lg bg-white/15 hover:bg-white/30 text-white transition"
               >
-                <i data-lucide="folder-plus" class="w-3.5 h-3.5"></i>
+                <i data-lucide="folder-plus" class="w-3.5 h-3.5 pointer-events-none"></i>
               </button>
               <button
                 type="button"
                 title="تعديل بيانات الصف"
-                onclick="window.openEditGradeModal('${escapeHtml(grade.id)}')"
+                aria-label="تعديل بيانات الصف"
+                data-action="edit-grade"
+                data-grade-id="${escapeHtml(grade.id)}"
                 class="p-1.5 rounded-lg bg-white/10 hover:bg-white/25 text-white transition"
               >
-                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                <i data-lucide="pencil" class="w-3.5 h-3.5 pointer-events-none"></i>
               </button>
             </div>
           </div>
@@ -942,7 +1008,11 @@ function isPlaceholderConfig(cfg) {
 
 async function saveData(successMessage = 'تم الحفظ والمزامنة') {
   const now = new Date();
-  els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
+  if (els.lastSavedLabel) {
+    els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
+  }
+  const cleanGrades = sanitizeForFirestore(mindMapData);
+  mindMapData = Array.isArray(cleanGrades) ? cleanGrades : [];
   saveDataToLocalStorage(mindMapData);
   renderApp();
 
@@ -954,7 +1024,7 @@ async function saveData(successMessage = 'تم الحفظ والمزامنة') {
   try {
     setSyncStatus('syncing', 'جاري المزامنة...');
     await setDoc(scheduleDocRef, {
-      grades: mindMapData,
+      grades: cleanGrades,
       updatedAt: serverTimestamp(),
       version: 1,
     });
@@ -1111,11 +1181,12 @@ function findCategory(grade, categoryId) {
 
 // ==================== MODAL CONTROLLERS ====================
 function closeAllModals() {
-  els.detailModal.classList.add('hidden');
-  els.formModal.classList.add('hidden');
-  els.categoryModal.classList.add('hidden');
-  els.gradeModal.classList.add('hidden');
-  els.confirmModal.classList.add('hidden');
+  detailTarget = null;
+  els.detailModal?.classList.add('hidden');
+  els.formModal?.classList.add('hidden');
+  els.categoryModal?.classList.add('hidden');
+  els.gradeModal?.classList.add('hidden');
+  els.confirmModal?.classList.add('hidden');
 }
 
 function openDetailModal(gradeId, categoryId, itemIndex) {
@@ -1445,30 +1516,50 @@ function openConfirmModal({ title, message, actionText = 'تأكيد', onConfirm
 
 // ==================== CRUD ACTIONS ====================
 async function duplicateItem(gradeId, categoryId, itemIndex) {
+  if (isDuplicating) return;
+
+  const numericIndex = Number(itemIndex);
   const grade = findGrade(gradeId);
   const cat = findCategory(grade, categoryId);
-  const item = cat?.items?.[itemIndex];
-  if (!grade || !cat || !item) return;
+  if (
+    !grade ||
+    !cat ||
+    !Array.isArray(cat.items) ||
+    !Number.isInteger(numericIndex) ||
+    numericIndex < 0 ||
+    numericIndex >= cat.items.length
+  ) {
+    return;
+  }
 
-  const duplicatedItem = {
-    title: typeof item.title === 'string' ? item.title : '',
-    details: typeof item.details === 'string' ? item.details : '',
-    badges: Array.isArray(item.badges)
-      ? item.badges.map((b) => ({
-          text: typeof b?.text === 'string' ? b.text : '',
-          type: typeof b?.type === 'string' ? b.type : 'neutral',
-        }))
-      : [],
-    pinned: Boolean(item.pinned),
-  };
+  const item = cat.items[numericIndex];
+  if (!item || typeof item !== 'object') return;
 
-  cat.items.splice(itemIndex + 1, 0, duplicatedItem);
-  delete uiState.collapsedCategories[categoryId];
-  saveUiState();
+  isDuplicating = true;
+  try {
+    const duplicatedItem = sanitizeForFirestore({
+      id: generateUniqueId('item'),
+      title: typeof item.title === 'string' ? item.title : '',
+      details: typeof item.details === 'string' ? item.details : '',
+      badges: Array.isArray(item.badges)
+        ? item.badges.map((b) => ({
+            text: typeof b?.text === 'string' ? b.text : '',
+            type: typeof b?.type === 'string' ? b.type : 'neutral',
+          }))
+        : [],
+      pinned: Boolean(item.pinned),
+    });
 
-  detailTarget = null;
-  els.detailModal.classList.add('hidden');
-  await saveData('تم تكرار البند بنجاح');
+    cat.items.splice(numericIndex + 1, 0, duplicatedItem);
+    delete uiState.collapsedCategories[categoryId];
+    saveUiState();
+
+    detailTarget = null;
+    els.detailModal?.classList.add('hidden');
+    await saveData('تم تكرار البند بنجاح');
+  } finally {
+    isDuplicating = false;
+  }
 }
 
 function deleteItem(gradeId, categoryId, itemIndex) {
@@ -1622,94 +1713,165 @@ window.openEditGradeModal = openEditGradeModal;
 
 // ==================== EVENT LISTENERS ====================
 function bindEvents() {
-  // Theme toggles
-  els.mobileThemeBtn.addEventListener('click', toggleTheme);
-  els.desktopThemeBtn.addEventListener('click', toggleTheme);
+  // Delegated click handler (resilient across re-renders, search/filter updates, and icon child elements)
+  document.addEventListener('click', async (e) => {
+    const target = e.target;
+    if (!(target instanceof Element)) return;
 
-  // Add Category triggers
-  if (els.mobileAddCategoryBtn) {
-    els.mobileAddCategoryBtn.addEventListener('click', () =>
-      openAddCategoryModal()
+    const duplicateDetailBtn = target.closest(
+      '#detailDuplicateBtn, [data-action="duplicate-detail"]'
     );
-  }
-  if (els.desktopAddCategoryBtn) {
-    els.desktopAddCategoryBtn.addEventListener('click', () =>
-      openAddCategoryModal()
-    );
-  }
-
-  // Add Item triggers
-  els.mobileAddBtn.addEventListener('click', () =>
-    openFormModal({ mode: 'add' })
-  );
-  els.desktopAddBtn.addEventListener('click', () =>
-    openFormModal({ mode: 'add' })
-  );
-
-  // Search
-  els.searchInput.addEventListener('input', (e) => {
-    searchQuery = e.target.value;
-    els.clearSearch.classList.toggle('hidden', !searchQuery.length);
-    renderApp();
-  });
-
-  els.clearSearch.addEventListener('click', () => {
-    searchQuery = '';
-    els.searchInput.value = '';
-    els.clearSearch.classList.add('hidden');
-    renderApp();
-    els.searchInput.focus();
-  });
-
-  els.resetAllBtn.addEventListener('click', () => {
-    searchQuery = '';
-    els.searchInput.value = '';
-    els.clearSearch.classList.add('hidden');
-    uiState.selectedGrade = 'all';
-    saveUiState();
-    renderApp();
-  });
-
-  // Mindmap expand/collapse
-  els.expandAllBtn.addEventListener('click', expandAllCategories);
-  els.collapseAllBtn.addEventListener('click', collapseAllCategories);
-
-  // Dismiss status alert
-  els.dismissAlertBtn.addEventListener('click', () => {
-    els.statusAlert.classList.add('hidden');
-  });
-
-  // Footer buttons
-  els.copySummaryBtn.addEventListener('click', copySummaryToClipboard);
-
-  // Detail Modal
-  els.closeDetailX.addEventListener('click', () =>
-    els.detailModal.classList.add('hidden')
-  );
-  els.closeDetailBtn.addEventListener('click', () =>
-    els.detailModal.classList.add('hidden')
-  );
-  if (els.detailDuplicateBtn) {
-    els.detailDuplicateBtn.addEventListener('click', async () => {
+    if (duplicateDetailBtn) {
+      e.preventDefault();
+      e.stopPropagation();
       if (!detailTarget) return;
       await duplicateItem(
         detailTarget.gradeId,
         detailTarget.categoryId,
         detailTarget.itemIndex
       );
-    });
-  }
-  els.detailEditBtn.addEventListener('click', () => {
+      return;
+    }
+
+    const actionEl = target.closest('[data-action]');
+    if (!actionEl) return;
+
+    const action = actionEl.getAttribute('data-action');
+    const gradeId = actionEl.getAttribute('data-grade-id');
+    const categoryId = actionEl.getAttribute('data-category-id');
+    const itemIndexAttr = actionEl.getAttribute('data-item-index');
+    const itemIndex = itemIndexAttr !== null ? Number(itemIndexAttr) : -1;
+
+    switch (action) {
+      case 'duplicate-item':
+        e.preventDefault();
+        e.stopPropagation();
+        await duplicateItem(gradeId, categoryId, itemIndex);
+        break;
+      case 'edit-item':
+        e.preventDefault();
+        e.stopPropagation();
+        openFormModal({ mode: 'edit', gradeId, categoryId, itemIndex });
+        break;
+      case 'delete-item':
+        e.preventDefault();
+        e.stopPropagation();
+        deleteItem(gradeId, categoryId, itemIndex);
+        break;
+      case 'open-item':
+        openDetailModal(gradeId, categoryId, itemIndex);
+        break;
+      case 'add-item-cat':
+        e.preventDefault();
+        e.stopPropagation();
+        openFormModal({ mode: 'add', gradeId, categoryId });
+        break;
+      case 'edit-category':
+        e.preventDefault();
+        e.stopPropagation();
+        openEditCategoryModal(gradeId, categoryId);
+        break;
+      case 'delete-category':
+        e.preventDefault();
+        e.stopPropagation();
+        deleteCategory(gradeId, categoryId);
+        break;
+      case 'toggle-category':
+        toggleCategory(categoryId);
+        break;
+      case 'add-category-grade':
+        e.preventDefault();
+        e.stopPropagation();
+        openAddCategoryModal(gradeId);
+        break;
+      case 'edit-grade':
+        e.preventDefault();
+        e.stopPropagation();
+        openEditGradeModal(gradeId);
+        break;
+      default:
+        break;
+    }
+  });
+
+  // Theme toggles
+  els.mobileThemeBtn?.addEventListener('click', toggleTheme);
+  els.desktopThemeBtn?.addEventListener('click', toggleTheme);
+
+  // Add Category triggers
+  els.mobileAddCategoryBtn?.addEventListener('click', () =>
+    openAddCategoryModal()
+  );
+  els.desktopAddCategoryBtn?.addEventListener('click', () =>
+    openAddCategoryModal()
+  );
+
+  // Add Item triggers
+  els.mobileAddBtn?.addEventListener('click', () =>
+    openFormModal({ mode: 'add' })
+  );
+  els.desktopAddBtn?.addEventListener('click', () =>
+    openFormModal({ mode: 'add' })
+  );
+
+  // Search
+  els.searchInput?.addEventListener('input', (e) => {
+    searchQuery = e.target.value;
+    els.clearSearch?.classList.toggle('hidden', !searchQuery.length);
+    renderApp();
+  });
+
+  els.clearSearch?.addEventListener('click', () => {
+    searchQuery = '';
+    if (els.searchInput) els.searchInput.value = '';
+    els.clearSearch?.classList.add('hidden');
+    renderApp();
+    els.searchInput?.focus();
+  });
+
+  els.resetAllBtn?.addEventListener('click', () => {
+    searchQuery = '';
+    if (els.searchInput) els.searchInput.value = '';
+    els.clearSearch?.classList.add('hidden');
+    uiState.selectedGrade = 'all';
+    saveUiState();
+    renderApp();
+  });
+
+  // Mindmap expand/collapse
+  els.expandAllBtn?.addEventListener('click', expandAllCategories);
+  els.collapseAllBtn?.addEventListener('click', collapseAllCategories);
+
+  // Dismiss status alert
+  els.dismissAlertBtn?.addEventListener('click', () => {
+    els.statusAlert?.classList.add('hidden');
+  });
+
+  // Footer buttons
+  els.copySummaryBtn?.addEventListener('click', copySummaryToClipboard);
+
+  // Detail Modal
+  els.closeDetailX?.addEventListener('click', () => {
+    detailTarget = null;
+    els.detailModal?.classList.add('hidden');
+  });
+  els.closeDetailBtn?.addEventListener('click', () => {
+    detailTarget = null;
+    els.detailModal?.classList.add('hidden');
+  });
+  els.detailEditBtn?.addEventListener('click', () => {
     if (!detailTarget) return;
-    els.detailModal.classList.add('hidden');
+    const targetToEdit = { ...detailTarget };
+    detailTarget = null;
+    els.detailModal?.classList.add('hidden');
     openFormModal({
       mode: 'edit',
-      gradeId: detailTarget.gradeId,
-      categoryId: detailTarget.categoryId,
-      itemIndex: detailTarget.itemIndex,
+      gradeId: targetToEdit.gradeId,
+      categoryId: targetToEdit.categoryId,
+      itemIndex: targetToEdit.itemIndex,
     });
   });
-  els.detailDeleteBtn.addEventListener('click', () => {
+  els.detailDeleteBtn?.addEventListener('click', () => {
     if (!detailTarget) return;
     deleteItem(
       detailTarget.gradeId,
@@ -1763,7 +1925,22 @@ function bindEvents() {
     }
 
     const badges = readBadgesFromContainer(els.badgesInputsContainer);
-    const newItem = { title, details, badges, pinned };
+    const existingItemId = editingTarget
+      ? findCategory(
+          findGrade(editingTarget.gradeId),
+          editingTarget.categoryId
+        )?.items?.[editingTarget.itemIndex]?.id
+      : null;
+    const newItem = sanitizeForFirestore({
+      id:
+        typeof existingItemId === 'string' && existingItemId
+          ? existingItemId
+          : generateUniqueId('item'),
+      title,
+      details,
+      badges,
+      pinned,
+    });
     const destGrade = findGrade(targetGradeId);
     const destCat = findCategory(destGrade, targetCategoryId);
     if (!destCat) return;
@@ -1946,8 +2123,11 @@ function bindEvents() {
     els.gradeModal,
     els.confirmModal,
   ].forEach((modal) => {
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) modal.classList.add('hidden');
+    modal?.addEventListener('click', (e) => {
+      if (e.target === modal) {
+        if (modal === els.detailModal) detailTarget = null;
+        modal.classList.add('hidden');
+      }
     });
   });
 
