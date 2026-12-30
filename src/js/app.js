@@ -1516,13 +1516,17 @@ function subscribeScheduleData() {
             renderApp();
           } catch (error) {
             handleFirestoreError(error, OperationType.WRITE, `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`);
+            mindMapData = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+            lastSyncedScheduleData = structuredClone(mindMapData);
             setSyncStatus('error', 'تعذر تهيئة Firestore');
             showStatusAlert('error', 'تعذر الكتابة إلى Firestore', 'تحقق من قواعد الأمان في Firebase.');
+            renderApp();
           } finally {
             isSeeding = false;
           }
         } else {
           mindMapData = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+          lastSyncedScheduleData = structuredClone(mindMapData);
           setSyncStatus('error', snapshot.metadata.fromCache ? 'بيانات محلية - الاتصال غير مؤكد' : 'لا توجد بيانات سحابية بعد');
           renderApp();
         }
@@ -1543,6 +1547,7 @@ function subscribeScheduleData() {
       handleFirestoreError(error, OperationType.GET, `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`);
       els.loadingState?.classList.add('hidden');
       if (mindMapData.length === 0) mindMapData = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+      lastSyncedScheduleData = structuredClone(mindMapData);
       setSyncStatus('error', 'تعذر الاتصال بالسحابة');
       const denied = error?.code === 'permission-denied';
       showStatusAlert('error', denied ? 'تم رفض الوصول بواسطة Firestore Security Rules' : 'خطأ في الاتصال بـ Firestore',

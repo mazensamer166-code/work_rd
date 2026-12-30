@@ -1,17 +1,36 @@
 name: CI
+
 on:
   push:
-    branches: [main, development, 'chore/**', 'feature/**', 'fix/**']
+    branches:
+      - main
+      - development
+      - 'chore/**'
+      - 'feature/**'
+      - 'fix/**'
   pull_request:
-    branches: [main, development]
+    branches:
+      - main
+      - development
+
 permissions:
   contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
         with:
           node-version: 20
-      - run: npm run build
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - name: Install locked dependencies
+        run: bun install --frozen-lockfile
+      - name: Run quality gates
+        run: npm run build
