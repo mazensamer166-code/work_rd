@@ -31,7 +31,7 @@ for (const file of jsFiles) {
 
 for (const file of jsFiles) {
   const source = await readFile(path.join(root, file), 'utf8');
-  const imports = source.matchAll(/(?:from\\s*|import\\s*)['"]([^'"]+)['"]/g);
+  const imports = source.matchAll(/(?:from\s*|import\s*)['"]([^'"]+)['"]/g);
   for (const match of imports) {
     const specifier = match[1];
     if (!specifier.startsWith('./') && !specifier.startsWith('../')) continue;
@@ -48,14 +48,14 @@ for (const file of jsFiles) {
 
 const html = await readFile(path.join(root, 'index.html'), 'utf8');
 const ids = new Set();
-for (const match of html.matchAll(/\\bid=["']([^"']+)["']/g)) {
+for (const match of html.matchAll(/\bid=["']([^"']+)["']/g)) {
   if (ids.has(match[1])) failures.push('Duplicate HTML id: ' + match[1]);
   ids.add(match[1]);
 }
 for (const match of html.matchAll(/(?:src|href)=["']([^"']+)["']/g)) {
   const raw = match[1];
   if (/^(?:https?:|data:|#|mailto:|tel:)/i.test(raw)) continue;
-  const local = raw.split('?')[0].split('#')[0].replace(/^\\.\\//, '');
+  const local = raw.split('?')[0].split('#')[0].replace(/^\.\//, '');
   if (!local) continue;
   try { await access(path.join(root, local)); }
   catch { failures.push('Missing local asset: ' + raw); }
