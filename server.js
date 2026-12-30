@@ -31,7 +31,7 @@ app.use(
 );
 
 app.use((req, res) => {
-  res.sendFile(path.join(__dirname, 'index.html'));
+  res.status(404).type('text/plain').send('Not Found');
 });
 
 app.listen(PORT, '0.0.0.0', () => {

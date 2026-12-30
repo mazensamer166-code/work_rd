@@ -14,10 +14,10 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
 import {
   getFirestore,
+  runTransaction,
   collection,
   doc,
   getDoc,
-  getDocFromServer,
   onSnapshot,
   setDoc,
   updateDoc,
@@ -27,8 +27,9 @@ import {
   limit,
   serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-import { firebaseConfig, DB_CONFIG, AUTH_CONFIG } from './config.js?v=20261214d';
-import { INITIAL_SCHEDULE_DATA } from './seed-data.js?v=20261214d';
+import { firebaseConfig, DB_CONFIG, AUTH_CONFIG } from './config.js?v=20261230a';
+import { INITIAL_SCHEDULE_DATA } from './data/seed-data.js?v=20261230a';
+import { escapeHtml, generateUniqueId, sanitizeForFirestore, normalizeArabic, highlightArabicText } from './utils.js?v=20261230a';
 
 // ==================== CONSTANTS & THEMES ====================
 const UI_STORAGE_KEY = 'study_schedule_ui_state_v1';
@@ -160,6 +161,8 @@ let firebaseApp = null;
 let auth = null;
 let db = null;
 let scheduleDocRef = null;
+let lastKnownScheduleVersion = null;
+let lastSyncedScheduleData = null;
 let isCloudConfigured = false;
 let isSeeding = false;
 
@@ -395,105 +398,6 @@ function refreshIcons() {
   if (window.lucide && typeof window.lucide.createIcons === 'function') {
     window.lucide.createIcons();
   }
-}
-
-function escapeHtml(str = '') {
-  return String(str)
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function generateUniqueId(prefix = 'item') {
-  if (
-    typeof crypto !== 'undefined' &&
-    typeof crypto.randomUUID === 'function'
-  ) {
-    return `${prefix}-${crypto.randomUUID()}`;
-  }
-  return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-}
-
-function sanitizeForFirestore(value) {
-  if (Array.isArray(value)) {
-    return value
-      .filter((entry) => entry !== undefined)
-      .map((entry) => sanitizeForFirestore(entry));
-  }
-  if (value && typeof value === 'object') {
-    const clean = {};
-    for (const [k, v] of Object.entries(value)) {
-      if (v !== undefined) {
-        clean[k] = sanitizeForFirestore(v);
-      }
-    }
-    return clean;
-  }
-  return value;
-}
-
-function normalizeArabic(text = '') {
-  return String(text)
-    .replace(/[\u064B-\u065F\u0670]/g, '')
-    .replace(/[أإآ]/g, 'ا')
-    .replace(/ة/g, 'ه')
-    .replace(/ى/g, 'ي')
-    .toLowerCase()
-    .trim();
-}
-
-function highlightArabicText(rawText = '', rawQuery = '') {
-  const text = String(rawText);
-  const normQuery = normalizeArabic(rawQuery);
-  if (!normQuery) return escapeHtml(text);
-
-  // Build normalized string while mapping each normalized char back to raw string indices
-  let normChars = '';
-  const indexMap = [];
-  for (let i = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (/[\u064B-\u065F\u0670]/.test(ch)) continue;
-    let mapped = ch.toLowerCase();
-    if (mapped === 'أ' || mapped === 'إ' || mapped === 'آ') mapped = 'ا';
-    else if (mapped === 'ة') mapped = 'ه';
-    else if (mapped === 'ى') mapped = 'ي';
-    normChars += mapped;
-    indexMap.push(i);
-  }
-
-  const ranges = [];
-  let startPos = 0;
-  while (startPos < normChars.length) {
-    const foundIdx = normChars.indexOf(normQuery, startPos);
-    if (foundIdx === -1) break;
-    const rawStart = indexMap[foundIdx];
-    const lastNormIdx = foundIdx + normQuery.length - 1;
-    // Extend rawEnd through any trailing diacritics attached to the last matched letter
-    let rawEnd = indexMap[lastNormIdx] + 1;
-    while (rawEnd < text.length && /[\u064B-\u065F\u0670]/.test(text[rawEnd])) {
-      rawEnd++;
-    }
-    ranges.push([rawStart, rawEnd]);
-    startPos = foundIdx + normQuery.length;
-  }
-
-  if (ranges.length === 0) return escapeHtml(text);
-
-  let result = '';
-  let cursor = 0;
-  for (const [s, e] of ranges) {
-    if (s > cursor) {
-      result += escapeHtml(text.slice(cursor, s));
-    }
-    result += `<mark>${escapeHtml(text.slice(s, e))}</mark>`;
-    cursor = e;
-  }
-  if (cursor < text.length) {
-    result += escapeHtml(text.slice(cursor));
-  }
-  return result;
 }
 
 function getTheme(colorName) {
@@ -1155,18 +1059,14 @@ function isSuperAdminUser() {
 
 function hasPermission(perm) {
   if (isSuperAdminUser()) return true;
-  if (
-    currentUserProfile &&
-    currentUserProfile.role === 'admin' &&
-    currentUserProfile.isApproved === true &&
-    currentUserProfile.permissions &&
-    typeof currentUserProfile.permissions === 'object'
-  ) {
-    return Boolean(currentUserProfile.permissions[perm]);
-  }
-  return false;
-}
+  if (!currentUserProfile || currentUserProfile.role !== 'admin' || currentUserProfile.isApproved !== true) return false;
 
+  // The schedule is one whole-document payload. Partial UI permissions cannot
+  // safely authorize rewriting the complete grades array.
+  const permissions = currentUserProfile.permissions || {};
+  return PERMISSION_DEFINITIONS.every(({ key }) => permissions[key] === true)
+    && permissions[perm] === true;
+}
 function handleFirestoreError(error, operationType, path) {
   const errInfo = {
     error: error instanceof Error ? error.message : String(error),
@@ -1535,165 +1435,118 @@ function isPlaceholderConfig(cfg) {
   );
 }
 
-async function testConnection() {
-  if (!db) return;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Firebase client is offline. Please check configuration.');
-    }
-  }
-}
-
 async function saveData(successMessage = 'تم الحفظ والمزامنة') {
   if (!ensureValidSessionOrLogout()) return;
-
-  const now = new Date();
-  if (els.lastSavedLabel) {
-    els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(now)}`;
-  }
   const cleanGrades = sanitizeForFirestore(mindMapData);
-  mindMapData = Array.isArray(cleanGrades) ? cleanGrades : [];
-  saveDataToLocalStorage(mindMapData);
-  renderApp();
+  if (!Array.isArray(cleanGrades)) return;
 
   if (!isCloudConfigured || !scheduleDocRef) {
-    showToast(`${successMessage} (محلياً)`);
+    mindMapData = cleanGrades;
+    saveDataToLocalStorage(mindMapData);
+    renderApp();
+    showToast(`${successMessage} (محلياً فقط)`);
     return;
   }
 
+  const expectedVersion = lastKnownScheduleVersion;
   try {
     setSyncStatus('syncing', 'جاري المزامنة...');
-    await setDoc(scheduleDocRef, {
-      grades: cleanGrades,
-      updatedAt: serverTimestamp(),
-      version: 1,
+    const savedVersion = await runTransaction(db, async (transaction) => {
+      const snapshot = await transaction.get(scheduleDocRef);
+      const remoteVersion = snapshot.exists() ? Math.max(1, Number(snapshot.data().version) || 1) : 0;
+      if (expectedVersion !== null && remoteVersion !== expectedVersion) {
+        const conflict = new Error('SCHEDULE_VERSION_CONFLICT');
+        conflict.code = 'app/schedule-version-conflict';
+        throw conflict;
+      }
+      const nextVersion = remoteVersion + 1;
+      transaction.set(scheduleDocRef, { grades: cleanGrades, updatedAt: serverTimestamp(), version: nextVersion });
+      return nextVersion;
     });
-    setSyncStatus('connected', `متصل بالسحابة • ${formatArabicTime(now)}`);
+
+    lastKnownScheduleVersion = savedVersion;
+    lastSyncedScheduleData = structuredClone(cleanGrades);
+    mindMapData = structuredClone(cleanGrades);
+    saveDataToLocalStorage(mindMapData);
+    renderApp();
+    const savedAt = new Date();
+    if (els.lastSavedLabel) els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(savedAt)}`;
+    setSyncStatus('connected', `متصل بالسحابة • ${formatArabicTime(savedAt)}`);
     showToast(successMessage);
   } catch (err) {
-    handleFirestoreError(
-      err,
-      OperationType.WRITE,
-      `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
-    );
-    setSyncStatus('error', 'خطأ في الحفظ السحابي');
-    showStatusAlert(
-      'error',
-      'تعذر حفظ التعديلات على Firestore',
-      'تأكد من امتلاك الصلاحية المناسبة ومن نشر قواعد firestore.rules في مشروع Firebase.'
-    );
-    showToast(`${successMessage} (محلياً)`);
+    const conflict = err?.code === 'app/schedule-version-conflict';
+    if (Array.isArray(lastSyncedScheduleData)) {
+      mindMapData = structuredClone(lastSyncedScheduleData);
+      saveDataToLocalStorage(mindMapData);
+      renderApp();
+    }
+    handleFirestoreError(err, OperationType.WRITE, `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`);
+    setSyncStatus('error', conflict ? 'تعارض في تحديث البيانات' : 'خطأ في الحفظ السحابي');
+    showStatusAlert('error',
+      conflict ? 'تم اكتشاف تعديل أحدث من جهاز آخر' : 'تعذر حفظ التعديلات على Firestore',
+      conflict ? 'تم إلغاء التعديل الحالي للحفاظ على بيانات الجهاز الآخر. حدّث الصفحة ثم أعد المحاولة.' : 'لم يتم اعتماد التعديل. تم الرجوع لآخر نسخة مؤكدة من السحابة.');
+    showToast(conflict ? 'فيه تعديل أحدث؛ حدّث البيانات قبل المحاولة' : 'فشل الحفظ وتمت استعادة آخر نسخة محفوظة');
   }
 }
 
 function subscribeScheduleData() {
   if (!db || !scheduleDocRef) return;
-  if (typeof unsubscribeSchedule === 'function') {
-    unsubscribeSchedule();
-    unsubscribeSchedule = null;
-  }
-
+  if (typeof unsubscribeSchedule === 'function') unsubscribeSchedule();
   els.loadingState?.classList.remove('hidden');
   setSyncStatus('syncing', 'جاري الاتصال بالسحابة...');
 
   unsubscribeSchedule = onSnapshot(
     scheduleDocRef,
+    { includeMetadataChanges: true },
     async (snapshot) => {
       els.loadingState?.classList.add('hidden');
-
       const data = snapshot.exists() ? snapshot.data() : null;
-      if (
-        !snapshot.exists() ||
-        !Array.isArray(data?.grades) ||
-        data.grades.length === 0
-      ) {
+      const grades = Array.isArray(data?.grades) ? data.grades : [];
+      if (!grades.length) {
+        lastKnownScheduleVersion = snapshot.exists() ? Math.max(1, Number(data?.version) || 1) : 0;
         if (!isSeeding && isSuperAdminUser()) {
           isSeeding = true;
           try {
-            setSyncStatus('syncing', 'جاري تهيئة قاعدة البيانات...');
-            const initialGrades =
-              loadDataFromLocalStorage() ||
-              structuredClone(INITIAL_SCHEDULE_DATA);
-            await setDoc(scheduleDocRef, {
-              grades: initialGrades,
-              updatedAt: serverTimestamp(),
-              version: 1,
-            });
-            mindMapData = initialGrades;
+            const initialGrades = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+            await setDoc(scheduleDocRef, { grades: initialGrades, updatedAt: serverTimestamp(), version: 1 });
+            lastKnownScheduleVersion = 1;
+            lastSyncedScheduleData = structuredClone(initialGrades);
+            mindMapData = structuredClone(initialGrades);
             saveDataToLocalStorage(mindMapData);
             renderApp();
-          } catch (seedErr) {
-            handleFirestoreError(
-              seedErr,
-              OperationType.WRITE,
-              `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
-            );
-            mindMapData =
-              loadDataFromLocalStorage() ||
-              structuredClone(INITIAL_SCHEDULE_DATA);
+          } catch (error) {
+            handleFirestoreError(error, OperationType.WRITE, `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`);
             setSyncStatus('error', 'تعذر تهيئة Firestore');
-            showStatusAlert(
-              'error',
-              'تعذر الكتابة إلى Firestore',
-              'تحقق من قواعد الأمان (firestore.rules) في لوحة تحكم Firebase.'
-            );
-            renderApp();
+            showStatusAlert('error', 'تعذر الكتابة إلى Firestore', 'تحقق من قواعد الأمان في Firebase.');
           } finally {
             isSeeding = false;
           }
         } else {
-          mindMapData =
-            loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+          mindMapData = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
+          setSyncStatus('error', snapshot.metadata.fromCache ? 'بيانات محلية - الاتصال غير مؤكد' : 'لا توجد بيانات سحابية بعد');
           renderApp();
         }
         return;
       }
 
-      mindMapData = data.grades;
+      lastKnownScheduleVersion = Math.max(1, Number(data.version) || 1);
+      lastSyncedScheduleData = structuredClone(grades);
+      mindMapData = structuredClone(grades);
       saveDataToLocalStorage(mindMapData);
-      const updatedDate =
-        data.updatedAt && typeof data.updatedAt.toDate === 'function'
-          ? data.updatedAt.toDate()
-          : new Date();
-      if (els.lastSavedLabel) {
-        els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(updatedDate)}`;
-      }
-      setSyncStatus(
-        'connected',
-        `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`
-      );
-
-      els.dbSyncBadge?.classList.add('ring-2', 'ring-emerald-400/50');
-      setTimeout(() => {
-        els.dbSyncBadge?.classList.remove('ring-2', 'ring-emerald-400/50');
-      }, 700);
-
+      const updatedDate = data.updatedAt?.toDate?.() || new Date();
+      if (els.lastSavedLabel) els.lastSavedLabel.textContent = `آخر تحديث: ${formatArabicDateTime(updatedDate)}`;
+      setSyncStatus(snapshot.metadata.fromCache ? 'error' : 'connected',
+        snapshot.metadata.fromCache ? 'نسخة محلية - الاتصال غير مؤكد' : `متصل بالسحابة (Firestore) • ${formatArabicTime(updatedDate)}`);
       renderApp();
     },
     (error) => {
-      handleFirestoreError(
-        error,
-        OperationType.GET,
-        `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`
-      );
+      handleFirestoreError(error, OperationType.GET, `${DB_CONFIG.collectionName}/${DB_CONFIG.documentId}`);
       els.loadingState?.classList.add('hidden');
-      if (mindMapData.length === 0) {
-        mindMapData =
-          loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
-      }
+      if (mindMapData.length === 0) mindMapData = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
       setSyncStatus('error', 'تعذر الاتصال بالسحابة');
-      const isPermission = error?.code === 'permission-denied';
-      showStatusAlert(
-        'error',
-        isPermission
-          ? 'تم رفض الوصول بواسطة Firestore Security Rules'
-          : 'خطأ في الاتصال بـ Firestore',
-        isPermission
-          ? 'تحقق من نشر قواعد firestore.rules المحدثة في مشروع Firebase الخاص بك.'
-          : 'تم عرض البيانات المحفوظة محلياً مؤقتاً. تحقق من إعدادات config.js واتصال الإنترنت.'
-      );
+      const denied = error?.code === 'permission-denied';
+      showStatusAlert('error', denied ? 'تم رفض الوصول بواسطة Firestore Security Rules' : 'خطأ في الاتصال بـ Firestore',
+        denied ? 'تحقق من نشر قواعد Firestore المحدثة.' : 'تم عرض البيانات المحلية مؤقتاً. تحقق من الاتصال وإعدادات Firebase.');
       renderApp();
     }
   );
@@ -1716,7 +1569,6 @@ async function initCloudDB() {
     scheduleDocRef = doc(db, DB_CONFIG.collectionName, DB_CONFIG.documentId);
 
     await setPersistence(auth, browserLocalPersistence);
-    testConnection();
 
     onAuthStateChanged(auth, async (user) => {
       if (isAuthSubmitting) return;

@@ -5,9 +5,10 @@
   "type": "module",
   "scripts": {
     "dev": "node server.js",
-    "build": "node -e \"console.log('Static site ready')\"",
     "start": "node server.js",
-    "lint": "node --check server.js && node --check app.js && node --check config.js && node --check seed-data.js"
+    "lint": "node scripts/validate-project.mjs",
+    "test": "node --test",
+    "build": "npm run lint && npm test"
   },
   "dependencies": {
     "express": "^5.3.0"

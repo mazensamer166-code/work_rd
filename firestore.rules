@@ -120,17 +120,26 @@ service cloud.firestore {
     match /schedules/{docId} {
       allow get: if docId == 'main_schedule' && isApprovedUser();
       allow list: if false;
+      // Whole-document array writes cannot be classified as individual actions.
+      // Require all schedule permissions for non-super-admin writes until a trusted
+      // backend accepts typed operations and enforces granular authorization.
       allow create, update: if docId == 'main_schedule'
         && incoming().keys().hasAll(['grades', 'updatedAt', 'version'])
         && incoming().keys().hasOnly(['grades', 'updatedAt', 'version'])
         && incoming().grades is list
         && incoming().version is int
+        && incoming().version > 0
         && incoming().updatedAt == request.time
         && (
           isSuperAdmin() ||
           (
             isApprovedUser() &&
-            (hasPermission('add') || hasPermission('edit') || hasPermission('duplicate') || hasPermission('delete') || hasPermission('grades'))
+            currentUserData().permissions is map &&
+            currentUserData().permissions.add == true &&
+            currentUserData().permissions.edit == true &&
+            currentUserData().permissions.duplicate == true &&
+            currentUserData().permissions.delete == true &&
+            currentUserData().permissions.grades == true
           )
         );
       allow delete: if false;
