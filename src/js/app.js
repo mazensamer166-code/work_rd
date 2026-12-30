@@ -1508,10 +1508,35 @@ function subscribeScheduleData() {
           isSeeding = true;
           try {
             const initialGrades = loadDataFromLocalStorage() || structuredClone(INITIAL_SCHEDULE_DATA);
-            await setDoc(scheduleDocRef, { grades: initialGrades, updatedAt: serverTimestamp(), version: 1 });
-            lastKnownScheduleVersion = 1;
-            lastSyncedScheduleData = structuredClone(initialGrades);
-            mindMapData = structuredClone(initialGrades);
+            const seedResult = await runTransaction(db, async (transaction) => {
+              const currentSnapshot = await transaction.get(scheduleDocRef);
+              const currentData = currentSnapshot.exists() ? currentSnapshot.data() : null;
+              const currentGrades = Array.isArray(currentData?.grades) ? currentData.grades : [];
+
+              // Another admin may have initialized the document while this client
+              // was waiting. Reuse that committed copy instead of overwriting it.
+              if (currentGrades.length > 0) {
+                return {
+                  grades: currentGrades,
+                  version: Math.max(1, Number(currentData.version) || 1),
+                };
+              }
+
+              const currentVersion = currentSnapshot.exists()
+                ? Math.max(1, Number(currentData?.version) || 1)
+                : 0;
+              const nextVersion = currentVersion + 1;
+              transaction.set(scheduleDocRef, {
+                grades: initialGrades,
+                updatedAt: serverTimestamp(),
+                version: nextVersion,
+              });
+              return { grades: initialGrades, version: nextVersion };
+            });
+
+            lastKnownScheduleVersion = seedResult.version;
+            lastSyncedScheduleData = structuredClone(seedResult.grades);
+            mindMapData = structuredClone(seedResult.grades);
             saveDataToLocalStorage(mindMapData);
             renderApp();
           } catch (error) {
