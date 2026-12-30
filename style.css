@@ -148,3 +148,93 @@ mark {
     animation: none !important;
   }
 }
+
+/* Mobile card headers: keep titles readable and actions on a second row. */
+@media (max-width: 640px) {
+  #mindmapContainer > article > div:first-child {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.625rem !important;
+  }
+
+  #mindmapContainer > article > div:first-child > div:first-child {
+    display: flex !important;
+    align-items: flex-start !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    min-width: 0 !important;
+  }
+
+  #mindmapContainer > article > div:first-child h2 {
+    display: block !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: unset !important;
+    overflow-wrap: anywhere;
+    word-break: break-word !important;
+  }
+
+  #mindmapContainer > article > div:first-child > div:last-child {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    gap: 0.5rem !important;
+  }
+
+  #mindmapContainer [data-action="toggle-category"] {
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    gap: 0.625rem !important;
+  }
+
+  #mindmapContainer [data-action="toggle-category"] > div:first-child {
+    display: flex !important;
+    align-items: flex-start !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    gap: 0.5rem !important;
+  }
+
+  #mindmapContainer [data-action="toggle-category"] h3 {
+    display: block !important;
+    flex: 1 1 0% !important;
+    min-width: 0 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: unset !important;
+    overflow-wrap: anywhere;
+    word-break: break-word !important;
+  }
+
+  #mindmapContainer [data-action="toggle-category"] > div:last-child {
+    display: flex !important;
+    align-items: center !important;
+    justify-content: flex-start !important;
+    flex-wrap: wrap !important;
+    width: 100% !important;
+    min-width: 0 !important;
+    gap: 0.5rem !important;
+  }
+
+  #mindmapContainer h4,
+  #mindmapContainer [data-action="open-item"] .truncate {
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: unset !important;
+    overflow-wrap: anywhere;
+    word-break: break-word !important;
+  }
+
+  #mindmapContainer {
+    min-width: 0;
+    max-width: 100%;
+  }
+}
